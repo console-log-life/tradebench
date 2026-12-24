@@ -11,4 +11,6 @@ data/
 reports/*.json
 reports/*.md
 !reports/.gitkeep
+# the two runs the README quotes are committed as evidence
+!reports/reference-*.md
 ui/dist/
