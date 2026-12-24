@@ -34,7 +34,7 @@ export type LlmReply = {
 };
 
 export interface LlmClient {
-  /** Short id used in reports, e.g. "mock" or "groq:llama-3.3-70b-versatile". */
+  /** Short id used in reports, e.g. "mock" or "groq:openai/gpt-oss-120b". */
   readonly id: string;
   readonly model: string;
   chat(messages: ChatMessage[], tools: LlmToolDefinition[]): Promise<LlmReply>;

@@ -90,7 +90,7 @@ npm run eval:compare  # guardrails on vs off, in one report
 ```bash
 cp .env.example .env   # then put a key in GROQ_API_KEY
 npm run eval                                   # default config: groq + TRADEBENCH_MODEL
-npm run eval -- --configs groq:llama-3.3-70b-versatile,groq:llama-3.1-8b-instant
+npm run eval -- --configs groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b
 npm run eval -- --k 5 --concurrency 2 --category price_trap
 ```
 

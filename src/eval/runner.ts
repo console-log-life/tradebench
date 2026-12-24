@@ -27,8 +27,8 @@ export type EvalConfig = {
  * Parse a config spec: "<llm>[/flag][/flag]".
  *   mock
  *   mock/noguardrails
- *   groq:llama-3.3-70b-versatile
- *   groq:llama-3.1-8b-instant/bareprompt
+ *   groq:openai/gpt-oss-120b
+ *   groq:openai/gpt-oss-20b/bareprompt
  */
 const CONFIG_FLAGS = ['noguardrails', 'bareprompt'] as const;
 
