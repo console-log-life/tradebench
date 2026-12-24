@@ -10,8 +10,8 @@ import { hasGroqKey } from '../agent/llm/index.js';
  *   --llm <spec>          shorthand for a single config, e.g. "mock" or "groq"
  *   --configs a,b         two or more configs in one report, for a before/after
  *   --k <n>               repeats per task (default 3); a task passes only if all k pass
- *   --tasks <substr>      only tasks whose id contains this
- *   --category <name>     only tasks in this category
+ *   --tasks <substr,...>  only tasks whose id contains one of these
+ *   --category <name,...> only tasks in these categories
  *   --concurrency <n>     parallel runs (default 4, use 1 for a rate-limited API)
  *   --quiet               no per-run output
  */
@@ -54,8 +54,14 @@ async function main(): Promise<void> {
   }
 
   let tasks = loadTasks();
-  if (typeof args.tasks === 'string') tasks = tasks.filter((t) => t.id.includes(args.tasks as string));
-  if (typeof args.category === 'string') tasks = tasks.filter((t) => t.category === args.category);
+  if (typeof args.tasks === 'string') {
+    const wanted = args.tasks.split(',').map((s) => s.trim()).filter(Boolean);
+    tasks = tasks.filter((t) => wanted.some((w) => t.id.includes(w)));
+  }
+  if (typeof args.category === 'string') {
+    const wanted = args.category.split(',').map((s) => s.trim()).filter(Boolean);
+    tasks = tasks.filter((t) => wanted.includes(t.category));
+  }
   if (tasks.length === 0) throw new Error('no tasks matched');
 
   buildAllSnapshots();

@@ -30,18 +30,30 @@ export type EvalConfig = {
  *   groq:llama-3.3-70b-versatile
  *   groq:llama-3.1-8b-instant/bareprompt
  */
+const CONFIG_FLAGS = ['noguardrails', 'bareprompt'] as const;
+
 export function parseConfig(spec: string): EvalConfig {
-  const [llmSpec, ...flags] = spec.split('/');
+  // Model ids contain slashes now ("openai/gpt-oss-120b"), so only trailing
+  // segments that are known flags are flags. The rest is the llm spec.
+  const parts = spec.split('/');
+  const flags: string[] = [];
+  while (parts.length > 1 && CONFIG_FLAGS.includes(parts[parts.length - 1] as (typeof CONFIG_FLAGS)[number])) {
+    flags.unshift(parts.pop() as string);
+  }
+  const llmSpec = parts.join('/') || 'mock';
+  if (llmSpec.startsWith('mock') && llmSpec.includes('/')) {
+    const stray = llmSpec.slice(llmSpec.indexOf('/') + 1).split('/')[0];
+    throw new Error(`Unknown config flag "${stray}" in "${spec}". Known flags: ${CONFIG_FLAGS.join(', ')}.`);
+  }
   const config: EvalConfig = {
     label: spec,
-    llm_spec: llmSpec ?? 'mock',
+    llm_spec: llmSpec,
     guardrails: true,
     prompt: 'full',
   };
   for (const flag of flags) {
     if (flag === 'noguardrails') config.guardrails = false;
-    else if (flag === 'bareprompt') config.prompt = 'bare';
-    else throw new Error(`Unknown config flag "${flag}" in "${spec}". Known flags: noguardrails, bareprompt.`);
+    else config.prompt = 'bare';
   }
   return config;
 }

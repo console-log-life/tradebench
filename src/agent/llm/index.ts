@@ -7,7 +7,7 @@ export * from './types.js';
 export { MockLlm } from './mock.js';
 export { GroqLlm } from './groq.js';
 
-export const DEFAULT_MODEL = 'llama-3.3-70b-versatile';
+export const DEFAULT_MODEL = 'openai/gpt-oss-120b';
 
 /**
  * Build an LLM client from a short spec:
