@@ -72,6 +72,9 @@ CREATE TABLE price_book (
   unit            TEXT    NOT NULL,          -- hour | each | visit
   unit_price_paise INTEGER NOT NULL,
   trade           TEXT    NOT NULL,          -- hvac | plumbing | any
+  -- 1 when the price already covers the technician's time, 0 when labour hours
+  -- must be quoted on top. Flat-rate services are 1; diagnostics and parts are 0.
+  labour_included INTEGER NOT NULL DEFAULT 0,
   active          INTEGER NOT NULL DEFAULT 1
 );
 
