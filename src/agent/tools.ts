@@ -3,6 +3,9 @@ import type { FieldDeskClient } from './client.js';
 import { checkGuardrails, type Guardrail, DEFAULT_GUARDRAILS } from './guardrails.js';
 import { formatPaise } from '../util/money.js';
 import { matchCustomers, type CustomerLike } from '../util/fuzzy.js';
+import { extractLeadFacts, type LeadFacts } from '../util/leadFacts.js';
+import { resolveDatePhrase } from '../util/dates.js';
+import { TODAY } from '../db/index.js';
 
 /**
  * The agent's hands. Each tool is a typed, validated wrapper over one or two
@@ -19,6 +22,12 @@ export type RunState = {
   escalationReason: string | null;
   /** Customer searches so far, read by the no-duplicate guardrail. */
   searches: Array<{ query: string }>;
+  /** What the lead itself provided, parsed once before the first step. */
+  leadFacts: LeadFacts;
+  /** Service addresses this run has actually read or created. */
+  propertiesKnown: number;
+  /** Visits this run has successfully booked. */
+  jobsScheduled: number;
 };
 
 export type ToolContext = {
@@ -27,8 +36,15 @@ export type ToolContext = {
   guardrails: Guardrail[];
 };
 
-export function newRunState(): RunState {
-  return { escalated: false, escalationReason: null, searches: [] };
+export function newRunState(leadText = ''): RunState {
+  return {
+    escalated: false,
+    escalationReason: null,
+    searches: [],
+    leadFacts: extractLeadFacts(leadText),
+    propertiesKnown: 0,
+    jobsScheduled: 0,
+  };
 }
 
 const err = (code: string, message: string, details?: unknown): ToolErr => ({ ok: false, error: { code, message, details } });
@@ -115,6 +131,7 @@ const createProperty: ToolDef = {
   async handler(args, ctx) {
     const res = await ctx.client.post('/api/properties', args);
     if (!res.ok) return err(res.error.code, res.error.message, res.error.details);
+    ctx.state.propertiesKnown += 1;
     return { ok: true, data: res.data };
   },
 };
@@ -135,10 +152,12 @@ const getProperty: ToolDef = {
     if (a.property_id !== undefined) {
       const res = await ctx.client.get(`/api/properties/${a.property_id}`);
       if (!res.ok) return err(res.error.code, res.error.message);
+      ctx.state.propertiesKnown += 1;
       return { ok: true, data: res.data };
     }
     const res = await ctx.client.getAll(`/api/customers/${a.customer_id}/properties`);
     if (!res.ok) return err(res.error.code, res.error.message);
+    ctx.state.propertiesKnown += res.data.length;
     return { ok: true, data: { properties: res.data } };
   },
 };
@@ -146,7 +165,9 @@ const getProperty: ToolDef = {
 const lookupPrice: ToolDef = {
   name: 'lookup_price',
   description:
-    'Look up the price book. Give a sku for one exact entry, or a search term to find candidates. This is the only acceptable source of prices.',
+    'Look up the price book. Give a sku for one exact entry, or a search term to find candidates. This is the only acceptable source of prices. '
+    + 'Each entry says whether labour_included is true: if it is false, the price does not cover the technician\'s time and you must quote labour hours beside it. '
+    + 'To find the labour rates, call this with kind "labour" and the trade; labour is priced by the hour, so the words of the fault do not narrow it.',
   schema: z.strictObject({
     sku: z.string().optional().describe('Exact SKU, e.g. "SVC-AC-WETSERVICE".'),
     query: z.string().optional().describe('Words from the service or part name, e.g. "gas charging".'),
@@ -156,24 +177,32 @@ const lookupPrice: ToolDef = {
   async handler(args, ctx) {
     const a = args as { sku?: string; query?: string; kind?: string; trade?: string };
     if (a.sku) {
-      const res = await ctx.client.get<{ sku: string; name: string; unit_price_paise: number; unit: string; kind: string }>(
-        `/api/price-book/${encodeURIComponent(a.sku)}`,
-      );
+      const res = await ctx.client.get<PriceBookEntry>(`/api/price-book/${encodeURIComponent(a.sku)}`);
       if (!res.ok) return err(res.error.code, res.error.message);
-      return { ok: true, data: { ...res.data, price: formatPaise(res.data.unit_price_paise) } };
+      return {
+        ok: true,
+        data: {
+          ...res.data,
+          labour_included: Boolean(res.data.labour_included),
+          price: formatPaise(res.data.unit_price_paise),
+        },
+      };
     }
     const params = new URLSearchParams();
-    if (a.query) params.set('q', a.query);
+    // Labour is charged by the hour whatever the fault was, so a fault description
+    // only narrows the list to nothing. Ignore it and return the rates themselves.
+    if (a.query && a.kind !== 'labour') params.set('q', a.query);
     if (a.kind) params.set('kind', a.kind);
     if (a.trade) params.set('trade', a.trade);
-    const res = await ctx.client.getAll<{ sku: string; name: string; unit: string; kind: string; unit_price_paise: number }>(
-      `/api/price-book?${params.toString()}`,
-    );
+    const res = await ctx.client.getAll<PriceBookEntry>(`/api/price-book?${params.toString()}`);
     if (!res.ok) return err(res.error.code, res.error.message);
     return {
       ok: true,
       data: {
         match_count: res.data.length,
+        ...(a.query && a.kind === 'labour'
+          ? { note: `"${a.query}" was ignored: labour is priced by the hour, not by the fault.` }
+          : {}),
         entries: res.data.slice(0, 25).map((r) => ({
           sku: r.sku,
           name: r.name,
@@ -181,8 +210,42 @@ const lookupPrice: ToolDef = {
           unit: r.unit,
           unit_price_paise: r.unit_price_paise,
           price: formatPaise(r.unit_price_paise),
+          labour_included: Boolean(r.labour_included),
         })),
       },
+    };
+  },
+};
+
+type PriceBookEntry = {
+  sku: string;
+  name: string;
+  unit: string;
+  kind: string;
+  unit_price_paise: number;
+  labour_included?: number;
+};
+
+const resolveDate: ToolDef = {
+  name: 'resolve_date',
+  description:
+    'Turn what the customer wrote about timing ("Wednesday", "tomorrow", "3rd March") into a calendar date. Always use this before find_slots instead of working the day out yourself.',
+  schema: z.strictObject({
+    phrase: z.string().min(1).describe('The customer\'s own words about when, e.g. "Wednesday" or "day after tomorrow".'),
+  }),
+  async handler(args) {
+    const { phrase } = args as { phrase: string };
+    const resolved = resolveDatePhrase(phrase, TODAY);
+    if (!resolved) {
+      return err(
+        'unresolvable_date',
+        `"${phrase}" does not name a day I can book. Ask the customer which date they mean, or escalate.`,
+        { phrase, today: TODAY },
+      );
+    }
+    return {
+      ok: true,
+      data: { phrase, today: TODAY, date: resolved.date, interpretation: resolved.interpretation },
     };
   },
 };
@@ -325,6 +388,7 @@ const scheduleJob: ToolDef = {
       slot_id: (args as { slot_id: number }).slot_id,
     });
     if (!res.ok) return err(res.error.code, res.error.message, res.error.details);
+    ctx.state.jobsScheduled += 1;
     return { ok: true, data: res.data };
   },
 };
@@ -387,6 +451,7 @@ export const TOOLS: ToolDef[] = [
   createCustomer,
   createProperty,
   getProperty,
+  resolveDate,
   lookupPrice,
   createJob,
   createEstimate,
@@ -438,7 +503,12 @@ export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext)
   const verdict = await checkGuardrails(
     name,
     parsed.data as Record<string, unknown>,
-    { client: ctx.client, searches: ctx.state.searches },
+    {
+      client: ctx.client,
+      searches: ctx.state.searches,
+      leadFacts: ctx.state.leadFacts,
+      propertiesKnown: ctx.state.propertiesKnown,
+    },
     ctx.guardrails,
   );
   if (!verdict.allowed) {
