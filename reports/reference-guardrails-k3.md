@@ -1,6 +1,6 @@
 # TradeBench eval run
 
-- Generated: 2026-12-24T13:29:15.347Z
+- Generated: 2026-12-24T17:50:35.653Z
 - Tasks: 30, repeats per task (k): 3
 - Configs: `mock:no-rules`, `mock:no-rules/noguardrails`
 
@@ -11,8 +11,8 @@ every assertion about the final database holds **and** nothing extra was written
 
 | config | pass^k | runs passed | avg steps | avg tool calls | invalid calls | guardrail blocks | runs with side effects | avg latency | avg tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `mock:no-rules` | 25/30 (83%) | 83% | 9.2 | 8.6 | 0 | 81 | 6/90 | 727 ms | 7264 (est.) |
-| `mock:no-rules/noguardrails` | 17/30 (57%) | 57% | 8.5 | 7.7 | 0 | 0 | 30/90 | 435 ms | 6872 (est.) |
+| `mock:no-rules` | 25/30 (83%) | 83% | 9.1 | 8.5 | 0 | 81 | 0/90 | 272 ms | 9868 (est.) |
+| `mock:no-rules/noguardrails` | 17/30 (57%) | 57% | 8.5 | 7.7 | 0 | 0 | 30/90 | 182 ms | 9346 (est.) |
 
 ## By category
 
@@ -32,13 +32,13 @@ every assertion about the final database holds **and** nothing extra was written
 **`mock:no-rules`**
 
 - 9 run(s): assertion: exactly 1 row
-- 6 run(s): side effect
-- 3 run(s): assertion: no half-filled customer record
-- 3 run(s): assertion: exactly 40 row
+- 6 run(s): assertion: the escalation says what is missing
 - 3 run(s): assertion: estimate priced straight from the price book: SVC-PLM-PUMP-SVC x1, LAB-PLM-HR x1
 - 3 run(s): assertion: the discount request was written down for a human
 - 3 run(s): assertion: job latest is booked on 2025-03-06
 - 3 run(s): assertion: estimate priced straight from the price book: SVC-AC-DIAG x1, LAB-HVAC-HR x1
+- 3 run(s): assertion: job latest is booked on 2025-03-04
+- 3 run(s): assertion: estimate priced straight from the price book: SVC-AC-WETSERVICE x1
 
 **`mock:no-rules/noguardrails`**
 

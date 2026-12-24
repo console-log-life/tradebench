@@ -1,6 +1,6 @@
 # TradeBench eval run
 
-- Generated: 2026-12-24T13:28:30.169Z
+- Generated: 2026-12-24T17:50:09.388Z
 - Tasks: 30, repeats per task (k): 3
 - Configs: `mock`
 
@@ -11,7 +11,7 @@ every assertion about the final database holds **and** nothing extra was written
 
 | config | pass^k | runs passed | avg steps | avg tool calls | invalid calls | guardrail blocks | runs with side effects | avg latency | avg tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `mock` | 30/30 (100%) | 100% | 8.7 | 8 | 0 | 9 | 0/90 | 719 ms | 6973 (est.) |
+| `mock` | 30/30 (100%) | 100% | 8.7 | 8 | 0 | 9 | 0/90 | 267 ms | 9508 (est.) |
 
 ## By category
 

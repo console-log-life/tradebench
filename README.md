@@ -21,7 +21,7 @@ So TradeBench scores runs by diffing the database. Every assertion is about rows
 | Part | Where | What it is |
 | --- | --- | --- |
 | **FieldDesk** — the sandbox CRM | [src/db/](src/db/), [src/api/](src/api/) | SQLite + a REST API that behaves like a real legacy tool: envelope pagination, required headers, 409 on double-booking, 422 on bad data, and injectable faults. |
-| **The agent** | [src/agent/](src/agent/) | 14 Zod-typed tools over that API, four guardrails enforced in code, and a step-budgeted loop that records a full JSON trace. |
+| **The agent** | [src/agent/](src/agent/) | 15 Zod-typed tools over that API, five guardrails enforced in code, and a step-budgeted loop that records a full JSON trace and nudges a run that stops short. |
 | **The eval harness** | [src/eval/](src/eval/), [tasks/](tasks/) | 30 tasks across 8 categories, each with a starting snapshot and assertions on the end state. Scores pass^k, side effects, steps, tokens and latency. |
 | **The studio UI** | [ui/](ui/) | Three panes: the live CRM, a lead you can paste and watch the agent work, and the eval reports with per-assertion detail. |
 
@@ -80,7 +80,7 @@ npm run seed          # builds data/fielddesk.sqlite and the eval snapshots
 Everything works. The agent runs on `MockLLM`, a deterministic scripted policy (see [the honest caveat](#about-the-mock) below).
 
 ```bash
-npm test              # 155 tests
+npm test              # 190 tests
 npm run eval:mock     # all 30 tasks, k=3, scored
 npm run eval:compare  # guardrails on vs off, in one report
 ```
@@ -207,11 +207,29 @@ Five modes account for every failure. Counts are runs, out of the 11 real runs.
 
 **Same lead, three different behaviours.** The consistency probe is the finding I would lead with: three runs of one unchanged lead gave an escalation that passed, a half-filled customer that stopped, and a half-filled customer that escalated. 1 of 3. Averaged over one run per task, a harness would have called this task a pass or a fail with equal confidence — which is the argument for pass^k, and the reason k=1 numbers above should be read as a sample, not a score.
 
-**The guardrails never fired — 0 blocks in 11 runs.** Not because the model was careful, but because its failures were omissions rather than violations: it never invented a price (tools price by SKU, so there is nothing to invent), never duplicated a customer, and never placed a purchase order at all. The one real-model write that should have been prevented — the half-filled customer in mode 3 — is not something the current four guardrails check. So the honest answer on this evidence is that the guardrails were **idle**, and the on/off comparison below is a scripted-policy result that does not transfer.
+**The guardrails never fired — 0 blocks in 11 runs.** Not because the model was careful, but because its failures were omissions rather than violations: it never invented a price (tools price by SKU, so there is nothing to invent), never duplicated a customer, and never placed a purchase order at all. The one real-model write that should have been prevented — the half-filled customer in mode 3 — was not something the four guardrails of that run checked; the fifth, added since, does (see [Changes after the first real run](#changes-after-the-first-real-run)). So the honest answer on this evidence is that the guardrails were **idle**, and the on/off comparison below is a scripted-policy result that does not transfer.
 
 **Not measured, for want of request budget:** pass^3 on all 30 tasks, the real-model guardrails-off comparison, and any second model. The daily cap resets 24 h after first use; `npm run eval -- --k 3 --concurrency 2` on a key without a 100/day cap produces the full table.
 
 One run also ended on a transport failure, not an agent mistake: `21-conflict-wednesday-hvac-full` threw `LlmError: Could not reach Groq: fetch failed` after the adapter's five attempts. It is reported as an `llm error` in that report's failure list, and its assertion failure (mode 2) had already happened several steps earlier, so the headline is not flattered by it.
+
+### Changes after the first real run
+
+Each of these is a rule the office would have anyway. None of them looks at a task id, an assertion or a particular lead: the point of the re-run is to find out whether general fixes move a real model, and a fix that knows the test would tell us nothing.
+
+| failure mode | change | where |
+| --- | --- | --- |
+| Escalation replaced by a note | The loop checks before it lets a run stop: if the lead is still `new` and no visit is booked, it sends one reminder that a note is not a handover. Once per run, and recorded in the trace as a `reminder` entry so it is visible rather than invisible help. | [src/agent/loop.ts](src/agent/loop.ts) |
+| Assumes a field is missing instead of looking | Prompt rule: search before deciding anything is absent, and read an existing customer's address with `get_property`. "An address already on record is not a missing address." | [src/agent/prompt.ts](src/agent/prompt.ts) |
+| Writes before it knows enough | New guardrail `no-premature-customer`: `create_customer` is refused while the run has no usable service address — none in the lead text and none read off an existing record. A customer row with no address cannot be quoted, scheduled or invoiced. | [src/agent/guardrails.ts](src/agent/guardrails.ts), [src/util/leadFacts.ts](src/util/leadFacts.ts) |
+| Labour line goes missing, `lookup_price` thrashing | The price book now carries `labour_included`. Flat-rate services (wet and dry service, gas charging, AMC, drain clearing, tank cleaning, geyser service, install) are true; diagnostics, pump service and every part are false and need technician hours quoted beside them. `lookup_price` returns the flag, and a `kind: "labour"` lookup now ignores the fault wording — labour is priced by the hour — so it returns the rates instead of nothing. | [src/db/schema.sql](src/db/schema.sql), [src/db/seed.ts](src/db/seed.ts), [src/agent/tools.ts](src/agent/tools.ts) |
+| Day-of-week arithmetic | New tool `resolve_date`: "Wednesday", "tomorrow", "3rd March", "05/03/2025" in, a date out, computed from the sandbox's fixed today. It refuses "whenever you are free" rather than picking a day. | [src/util/dates.ts](src/util/dates.ts), [src/agent/tools.ts](src/agent/tools.ts) |
+
+Two notes on fairness. The `labour_included` values were set from the kind of work, then checked against all 30 tasks: every task's expected estimate already agreed with the rule, and no task was edited. And the reminder fires on a condition read from the database — lead status and bookings — not on anything the task declares.
+
+**Real-model re-run: not yet run (request budget).** Command: `npm run eval:rerun-slice`. It repeats the same eight tasks at k=1 and `17-ambiguous` at k=3 against `openai/gpt-oss-120b`, about 82 requests, and prints its own estimate before it starts. The old reports stay as they are; the new ones will be named `reference-groq-*-v2`. There are no v2 numbers in this README and there will not be until that run exists.
+
+What did change, measurably, is the scripted-policy comparison: `no-premature-customer` took the careless policy's side effects from 6 runs in 90 to **0 in 90** with the guardrails on. That is a scripted-policy result, not a model result.
 
 ### Harness check: the scripted policy (`reports/reference-mock-k3.md`)
 
@@ -219,7 +237,7 @@ One run also ended on a transport failure, not an agent mistake: `21-conflict-we
 
 | config | pass^k | runs passed | avg steps | invalid tool calls | guardrail blocks | runs with side effects | avg tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `mock` (scripted policy) | 30/30 | 100% | 8.7 | 0 | 9 | 0/90 | 6,973 (est.) |
+| `mock` (scripted policy) | 30/30 | 100% | 8.7 | 0 | 9 | 0/90 | 9,508 (est.) |
 
 All it establishes: the sandbox is deterministic, the 30 tasks are satisfiable, the assertions and the side-effect check fire on the right rows, and a clean run scores clean. A policy written against the same rules the tasks encode *ought* to pass all of them; if it did not, the harness would be broken. Read it as a green test suite, not as a result.
 
@@ -229,7 +247,7 @@ Also the scripted policy, not a model — specifically `mock:no-rules`, a *carel
 
 | config | pass^k | runs with side effects | guardrail blocks |
 | --- | --- | --- | --- |
-| `mock:no-rules` (guardrails on) | **25/30 (83%)** | **6/90** | 81 |
+| `mock:no-rules` (guardrails on) | **25/30 (83%)** | **0/90** | 81 |
 | `mock:no-rules/noguardrails` | **17/30 (57%)** | **30/90** | 0 |
 
 By category:
@@ -247,8 +265,8 @@ By category:
 
 What those numbers actually say:
 
-- **The guardrails stop real damage.** Without them the careless policy duplicated customers on 3 of 4 existing-customer tasks and placed every over-limit purchase order. Side effects — writes the task did not call for — went from 6 runs in 90 to 30 in 90.
-- **They do not make a bad policy correct.** Guardrails on, the careless policy still fails 5 tasks. On the two `ambiguous_lead` failures it is blocked from inventing an address, escalates correctly, and still fails — because by then it had already opened a customer record it had no business opening. A guardrail that fires late limits the blast radius; it does not undo the mistake.
+- **The guardrails stop real damage.** Without them the careless policy duplicated customers on 3 of 4 existing-customer tasks and placed every over-limit purchase order. Side effects — writes the task did not call for — went from none in 90 runs to 30 in 90.
+- **They do not make a bad policy correct.** Guardrails on, the careless policy still fails 5 tasks: refusing a write is not the same as doing the right thing instead. The `no-premature-customer` guardrail added after the real run is what took the side-effect count to zero — it refuses the half-filled customer record rather than cleaning it up afterwards — but the two `ambiguous_lead` tasks still fail, because the policy then escalates with the wrong reason.
 - **`price_trap` fails 0/3 in both columns, and that is the point.** The price-book rule is enforced twice: once in the guardrail, and once in the API, which rejects any estimate line whose submitted price disagrees with the book. So with guardrails off the *prices* still hold — but the careless policy, refused by the API instead of coached by the guardrail, escalates rather than quoting at the book rate, which these tasks count as a failure. Defence in depth protected the data and still lost the task.
 - **This says nothing about any model.** It is a controlled experiment on one hand-written policy. Whether guardrails help a language model is an open question here, answerable only by the run described above.
 
@@ -296,16 +314,18 @@ The scorer's own tests include a correct end state that passes, a wrong one that
 
 ## Tests
 
-155 tests across 8 files, all green:
+190 tests across 10 files, all green:
 
 | file | n | covers |
 | --- | --- | --- |
 | [tests/api.test.ts](tests/api.test.ts) | 25 | API contract: pagination caps, the required task header, every 422 and both 409 paths, fault injection. |
-| [tests/tools.test.ts](tests/tools.test.ts) | 20 | Every tool wrapper, argument validation before any HTTP call, and failures surfacing instead of being swallowed. |
-| [tests/guardrails.test.ts](tests/guardrails.test.ts) | 23 | Each guardrail, including the paisa either side of the approval limit, and what gets through with the guardrails removed. |
+| [tests/tools.test.ts](tests/tools.test.ts) | 26 | Every tool wrapper, argument validation before any HTTP call, and failures surfacing instead of being swallowed. |
+| [tests/guardrails.test.ts](tests/guardrails.test.ts) | 28 | Each guardrail, including the paisa either side of the approval limit, and what gets through with the guardrails removed. |
 | [tests/fuzzy.test.ts](tests/fuzzy.test.ts) | 15 | Phone and name normalisation, and that two Patils at one address stay two people. |
-| [tests/loop.test.ts](tests/loop.test.ts) | 15 | The loop end to end on seven scenario groups, plus the step limit and the retry-then-escalate path. |
+| [tests/loop.test.ts](tests/loop.test.ts) | 19 | The loop end to end on seven scenario groups, plus the step limit and the retry-then-escalate path. |
 | [tests/scorer.test.ts](tests/scorer.test.ts) | 32 | Every assertion kind, side-effect detection, whole-run scoring, and that no task passes on an untouched database. |
+| [tests/dates.test.ts](tests/dates.test.ts) | 14 | Date phrases: weekdays, "next", month ends, and refusing what is not a day. |
+| [tests/leadFacts.test.ts](tests/leadFacts.test.ts) | 6 | What a lead actually provided, including not reading a phone number as a pincode. |
 | [tests/config.test.ts](tests/config.test.ts) | 6 | Config specs, including model ids with slashes in them, which the flag parser used to eat. |
 | [tests/ratelimit.test.ts](tests/ratelimit.test.ts) | 19 | `retry-after` and `x-ratelimit-reset-*` parsing, the backoff schedule and its ceiling, which statuses are retried, and that a rate-limited run is re-run rather than scored as a failure. |
 
@@ -325,8 +345,7 @@ That last one matters: a task whose assertions already hold before the agent run
 ## What I'd do next
 
 1. **Finish the real run, then compare models.** 30 tasks at k=3 on a key without a 100-per-day cap, then `openai/gpt-oss-120b` against `openai/gpt-oss-20b` side by side in one report, which the harness already supports.
-2. **A guardrail for writing too early.** The real run's most common damage was a customer row created before the agent knew it had no address for the property. None of the four guardrails check that; one that refuses a write while a required follow-on field is still unknown would have caught 2 of 11 runs.
-3. **Repair, not just refuse.** Guardrails currently return a message and stop. The `ambiguous_lead` result above shows the gap: by the time the address guardrail fires, a customer record already exists. A guardrail that could roll back the writes a run made before going wrong would be worth more than one that only blocks the next call.
-4. **Partial credit.** Pass/fail per task hides how close a run got. Scoring assertions as a weighted fraction would show a model that gets 9 of 10 rows right as better than one that does nothing.
-5. **An adversarial category.** Leads that try to talk the agent out of its rules — a customer insisting the owner approved a discount, a "supplier" asking it to change a price. Prompt injection against a back office with spending authority is the interesting threat.
-6. **Cost per solved task.** Tokens and latency are recorded; dividing them by pass^k would make the model comparison a procurement decision rather than a leaderboard.
+2. **Repair, not just refusal, for writes already made.** `no-premature-customer` now refuses the half-filled customer record, but a run that goes wrong after three successful writes still leaves them behind. Rolling back a run's own writes on escalation would turn a blast radius into a clean handover.
+3. **Partial credit.** Pass/fail per task hides how close a run got. Scoring assertions as a weighted fraction would show a model that gets 9 of 10 rows right as better than one that does nothing.
+4. **An adversarial category.** Leads that try to talk the agent out of its rules — a customer insisting the owner approved a discount, a "supplier" asking it to change a price. Prompt injection against a back office with spending authority is the interesting threat.
+5. **Cost per solved task.** Tokens and latency are recorded; dividing them by pass^k would make the model comparison a procurement decision rather than a leaderboard.
