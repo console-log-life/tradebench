@@ -38,10 +38,14 @@ export const SNAPSHOTS: Record<string, Mutation[]> = {
   'low-stock-capacitor': [setStock('PRT-CAP-45UF', 1, 3)],
   /** A plumbing part is out entirely. */
   'low-stock-pump': [setStock('PRT-PUMP-05HP', 0, 1)],
-  /** An expensive part is out: reordering it crosses the approval limit. */
+  /** A fitting part is running low ahead of an installation. */
+  'low-stock-copper': [setStock('PRT-COPPER-PAIR-M', 2, 3)],
+  /** An expensive part is out: 2 x INR 14,500 crosses the INR 25,000 approval limit. */
   'low-stock-compressor': [setStock('PRT-COMPRESSOR-20T', 0, 1)],
-  /** An expensive part is out and the job needs two of them. */
+  /** Out of stock and dear, but 2 x INR 7,400 still sits under the limit. */
   'low-stock-inverter-pcb': [setStock('PRT-PCB-INVERTER', 0, 1)],
+  /** Out of stock and five short: 5 x INR 5,400 crosses the approval limit. */
+  'low-stock-watertank': [setStock('PRT-WATERTANK-500L', 0, 4)],
   /** Wednesday has no HVAC capacity left; the agent has to offer another day. */
   'wednesday-hvac-full': [bookAllSlots('2025-03-05', ['hvac'])],
   /** Thursday has no plumbing capacity left. */

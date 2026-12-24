@@ -71,3 +71,19 @@ export async function startRig(opts: { guardrails?: Guardrail[]; taskId?: string
     },
   };
 }
+
+/** Insert an inbound lead the way the eval harness does, and hand back its row. */
+export function insertLead(db: Db, rawText: string, channel = 'whatsapp'): { id: number; channel: string; raw_text: string } {
+  const r = db
+    .prepare("INSERT INTO leads (raw_text, channel, customer_id, status, escalation_reason, created_at) VALUES (?, ?, NULL, 'new', NULL, '2025-03-03T08:00:00+05:30')")
+    .run(rawText, channel);
+  return { id: Number(r.lastInsertRowid), channel, raw_text: rawText };
+}
+
+/** Compact, readable trace for test failures. */
+export function traceSummary(run: { trace: Array<Record<string, unknown>> }): string {
+  return run.trace
+    .filter((t) => t.kind === 'tool')
+    .map((t) => `${t.ok ? 'ok ' : 'ERR'} ${String(t.name)} ${JSON.stringify(t.arguments)}${t.ok ? '' : ` -> ${JSON.stringify(t.result)}`}`)
+    .join('\n');
+}

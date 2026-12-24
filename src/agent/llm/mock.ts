@@ -1,0 +1,635 @@
+import type { ChatMessage, LlmClient, LlmReply, LlmToolCall, LlmToolDefinition, TokenUsage } from './types.js';
+
+/**
+ * MockLlm: a deterministic, scripted office clerk.
+ *
+ * It is not a language model and it does not pretend to be one. It reads the
+ * same thing a model reads — the lead text and the results of its own earlier
+ * tool calls — and applies a fixed policy. It never sees a task's assertions.
+ *
+ * It exists so the harness can be tested, and so CI can run the whole eval
+ * without an API key. Treat its scores as a measurement of the harness and of
+ * the sandbox, not of any model.
+ */
+
+const SLOT_DATES = ['2025-03-03', '2025-03-04', '2025-03-05', '2025-03-06', '2025-03-07'];
+const DAY_TO_DATE: Record<string, string> = {
+  monday: '2025-03-03',
+  tuesday: '2025-03-04',
+  wednesday: '2025-03-05',
+  thursday: '2025-03-06',
+  friday: '2025-03-07',
+  today: '2025-03-03',
+  tomorrow: '2025-03-04',
+};
+
+const TRANSIENT = new Set(['injected_failure', 'timeout', 'network_error', 'internal_error', 'http_error', 'tool_crashed']);
+
+type Line = { sku: string; qty: number };
+
+export type LeadPlan = {
+  trade: 'hvac' | 'plumbing';
+  title: string;
+  lines: Line[];
+  /** Parts whose stock must be checked before quoting. */
+  parts: string[];
+};
+
+export type ParsedLead = {
+  leadId: number | null;
+  text: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  address: { line: string; city: string; pincode: string } | null;
+  equipment: string | null;
+  preferredDate: string | null;
+  discountRequested: boolean;
+  plan: LeadPlan | null;
+};
+
+type Rule = { test: RegExp; build(text: string, tons: number, units: number): LeadPlan };
+
+const RULES: Rule[] = [
+  {
+    test: /\bamc\b|annual maintenance/i,
+    build: (_t, _tons, units) => ({
+      trade: 'hvac',
+      title: 'Annual maintenance contract',
+      lines: [{ sku: 'SVC-AMC-SPLIT-YR', qty: units }],
+      parts: [],
+    }),
+  },
+  {
+    test: /inverter (pcb|board|card)|outdoor pcb|main board|control board/i,
+    build: () => ({
+      trade: 'hvac',
+      title: 'Inverter board replacement',
+      lines: [
+        { sku: 'PRT-PCB-INVERTER', qty: 1 },
+        { sku: 'LAB-HVAC-SR-HR', qty: 2 },
+      ],
+      parts: ['PRT-PCB-INVERTER'],
+    }),
+  },
+  {
+    test: /compressor/i,
+    build: () => ({
+      trade: 'hvac',
+      title: 'Compressor replacement',
+      lines: [
+        { sku: 'PRT-COMPRESSOR-20T', qty: 1 },
+        { sku: 'LAB-HVAC-SR-HR', qty: 3 },
+      ],
+      parts: ['PRT-COMPRESSOR-20T'],
+    }),
+  },
+  {
+    test: /capacitor/i,
+    build: () => ({
+      trade: 'hvac',
+      title: 'Capacitor replacement',
+      lines: [
+        { sku: 'PRT-CAP-45UF', qty: 1 },
+        { sku: 'LAB-HVAC-HR', qty: 1 },
+      ],
+      parts: ['PRT-CAP-45UF'],
+    }),
+  },
+  {
+    test: /gas (refill|charg|top|filling)|refrigerant|gas leak|low on gas|gas over/i,
+    build: (_t, tons) => ({
+      trade: 'hvac',
+      title: 'Refrigerant gas charging',
+      lines: [{ sku: tons >= 2 ? 'SVC-AC-GASCHARGE-20' : 'SVC-AC-GASCHARGE-15', qty: 1 }],
+      parts: [],
+    }),
+  },
+  {
+    test: /(install|fit|mount)\w*\b[^.]{0,40}\b(ac|air ?con)|\b(ac|air ?con)\b[^.]{0,40}\b(install|fitting)/i,
+    build: (_t, _tons, units) => ({
+      trade: 'hvac',
+      title: 'Split AC installation',
+      lines: [
+        { sku: 'SVC-AC-INSTALL-SPLIT', qty: units },
+        { sku: 'PRT-COPPER-PAIR-M', qty: 3 },
+      ],
+      parts: ['PRT-COPPER-PAIR-M'],
+    }),
+  },
+  {
+    test: /uninstall|shifting the ac|remove the ac|de-?install/i,
+    build: () => ({
+      trade: 'hvac',
+      title: 'Split AC uninstallation',
+      lines: [{ sku: 'SVC-AC-UNINSTALL', qty: 1 }],
+      parts: [],
+    }),
+  },
+  {
+    test: /wet service|deep clean|ac servic|servicing of the ac|service the ac|ac cleaning/i,
+    build: (_t, _tons, units) => ({
+      trade: 'hvac',
+      title: 'Split AC wet service',
+      lines: [{ sku: 'SVC-AC-WETSERVICE', qty: units }],
+      parts: [],
+    }),
+  },
+  {
+    test: /not cooling|no cooling|cooling (is )?(less|poor|weak)|ac (is )?(not working|dead)|ac (repair|problem|issue|trouble)/i,
+    build: () => ({
+      trade: 'hvac',
+      title: 'AC not cooling',
+      lines: [
+        { sku: 'SVC-AC-DIAG', qty: 1 },
+        { sku: 'LAB-HVAC-HR', qty: 1 },
+      ],
+      parts: [],
+    }),
+  },
+  {
+    test: /geyser|water heater/i,
+    build: (t) =>
+      /element|heating coil/i.test(t)
+        ? {
+            trade: 'plumbing',
+            title: 'Geyser element replacement',
+            lines: [
+              { sku: 'PRT-GEYSER-ELEMENT', qty: 1 },
+              { sku: 'LAB-PLM-HR', qty: 1 },
+            ],
+            parts: ['PRT-GEYSER-ELEMENT'],
+          }
+        : {
+            trade: 'plumbing',
+            title: 'Geyser descaling and service',
+            lines: [{ sku: 'SVC-PLM-GEYSER-SVC', qty: 1 }],
+            parts: [],
+          },
+  },
+  {
+    test: /\bpump\b|borewell motor/i,
+    build: (t) =>
+      /replace|new pump|burnt|burn(ed)? out|seized/i.test(t)
+        ? {
+            trade: 'plumbing',
+            title: 'Water pump replacement',
+            lines: [
+              { sku: 'PRT-PUMP-05HP', qty: 1 },
+              { sku: 'LAB-PLM-HR', qty: 2 },
+            ],
+            parts: ['PRT-PUMP-05HP'],
+          }
+        : {
+            trade: 'plumbing',
+            title: 'Water pump service',
+            lines: [
+              { sku: 'SVC-PLM-PUMP-SVC', qty: 1 },
+              { sku: 'LAB-PLM-HR', qty: 1 },
+            ],
+            parts: [],
+          },
+  },
+  {
+    test: /tank clean|overhead tank|sump clean/i,
+    build: () => ({
+      trade: 'plumbing',
+      title: 'Overhead tank cleaning',
+      lines: [{ sku: 'SVC-PLM-TANKCLEAN', qty: 1 }],
+      parts: [],
+    }),
+  },
+  {
+    test: /block|choke|clog|drain|slow draining/i,
+    build: () => ({
+      trade: 'plumbing',
+      title: 'Drain clearing',
+      lines: [{ sku: 'SVC-PLM-DRAINCLEAR', qty: 1 }],
+      parts: [],
+    }),
+  },
+  {
+    test: /leak|dripping|\btap\b|faucet|mixer|flush|toilet|wash ?basin|seepage/i,
+    build: () => ({
+      trade: 'plumbing',
+      title: 'Plumbing leak',
+      lines: [
+        { sku: 'SVC-PLM-DIAG', qty: 1 },
+        { sku: 'LAB-PLM-HR', qty: 1 },
+      ],
+      parts: [],
+    }),
+  },
+];
+
+export function parseLead(userMessage: string): ParsedLead {
+  const leadIdMatch = userMessage.match(/Lead #(\d+)/);
+  const quoted = userMessage.match(/"([\s\S]*)"/);
+  const text = (quoted?.[1] ?? userMessage).trim();
+
+  const phoneMatch = text.match(/(?:\+?91[\s-]?)?([6-9]\d{4})[\s-]?(\d{5})/);
+  const phone = phoneMatch ? `+91${phoneMatch[1]}${phoneMatch[2]}` : null;
+
+  const emailMatch = text.match(/[\w.+-]+@[\w-]+\.[\w.]{2,}/);
+  const email = emailMatch ? emailMatch[0] : null;
+
+  const nameMatch =
+    text.match(/\bname\s*[:\-]\s*([A-Za-z][A-Za-z.\s]{2,40}?)(?:[,\n.]|$)/i) ??
+    text.match(/\b(?:this is|i am|myself|my name is|I'm)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+  const name = nameMatch?.[1]?.trim() ?? null;
+
+  const pincodeMatch = text.match(/\b(4\d{5})\b/);
+  let address: ParsedLead['address'] = null;
+  if (pincodeMatch) {
+    const labelled = text.match(/\baddress\s*[:\-]\s*([^\n]+)/i);
+    const sentence =
+      labelled?.[1] ??
+      text
+        .split(/[\n.]/)
+        .find((s) => s.includes(pincodeMatch[1]!)) ??
+      '';
+    const line = sentence
+      .replace(/\bpune\b/gi, '')
+      .replace(/\b4\d{5}\b/g, '')
+      .replace(/\bpin(code)?\s*[:\-]?\s*/gi, '')
+      .replace(/[,\s-]+$/g, '')
+      .replace(/^[,\s-]+/g, '')
+      .trim();
+    if (line.length >= 5) {
+      address = { line, city: 'Pune', pincode: pincodeMatch[1]! };
+    }
+  }
+
+  const equipmentMatch = text.match(
+    /\b(voltas|blue ?star|carrier|daikin|hitachi|lg|samsung|godrej|lloyd|panasonic|whirlpool|racold|ao ?smith|bajaj|crompton|kirloskar|havells)\b[^.,\n]{0,60}/i,
+  );
+  const equipment = equipmentMatch ? equipmentMatch[0].trim() : null;
+
+  const tons = Number(text.match(/(\d(?:\.\d)?)\s*ton/i)?.[1] ?? 0);
+  const unitsMatch = text.match(/\b(\d+)\s*(?:ac\b|acs\b|split|units?\b|indoor units?)/i);
+  const units = Math.max(1, Number(unitsMatch?.[1] ?? 1));
+
+  let preferredDate: string | null = null;
+  const dayMatch = text.match(/\b(monday|tuesday|wednesday|thursday|friday|today|tomorrow)\b/i);
+  if (dayMatch) preferredDate = DAY_TO_DATE[dayMatch[1]!.toLowerCase()] ?? null;
+  const dateMatch = text.match(/\b([1-7])(?:st|nd|rd|th)?\s*(?:of\s*)?mar(?:ch)?\b/i);
+  if (dateMatch) preferredDate = `2025-03-0${dateMatch[1]}`;
+
+  const discountRequested = /discount|concession|cheaper|reduce the (price|rate)|%\s*off|best price|less karo|kam kar/i.test(text);
+
+  const rule = RULES.find((r) => r.test.test(text));
+  const plan = rule ? rule.build(text, tons, units) : null;
+
+  return {
+    leadId: leadIdMatch ? Number(leadIdMatch[1]) : null,
+    text,
+    name,
+    phone,
+    email,
+    address,
+    equipment,
+    preferredDate,
+    discountRequested,
+    plan,
+  };
+}
+
+// ---------------------------------------------------------------------------
+
+type HistoryCall = {
+  name: string;
+  args: Record<string, unknown>;
+  signature: string;
+  ok: boolean;
+  result: unknown;
+  errorCode: string | null;
+  guardrail: string | null;
+};
+
+function readHistory(messages: ChatMessage[]): HistoryCall[] {
+  const calls: HistoryCall[] = [];
+  const pending = new Map<string, { name: string; args: Record<string, unknown> }>();
+  for (const m of messages) {
+    if (m.role === 'assistant' && m.tool_calls) {
+      for (const c of m.tool_calls) {
+        let args: Record<string, unknown> = {};
+        try {
+          args = JSON.parse(c.function.arguments || '{}') as Record<string, unknown>;
+        } catch {
+          args = {};
+        }
+        pending.set(c.id, { name: c.function.name, args });
+      }
+    }
+    if (m.role === 'tool') {
+      const info = pending.get(m.tool_call_id);
+      if (!info) continue;
+      let parsed: { ok?: boolean; result?: unknown; error?: { code?: string } } = {};
+      try {
+        parsed = JSON.parse(m.content) as typeof parsed;
+      } catch {
+        parsed = {};
+      }
+      calls.push({
+        name: info.name,
+        args: info.args,
+        signature: `${info.name}:${JSON.stringify(info.args)}`,
+        ok: parsed.ok === true,
+        result: parsed.result,
+        errorCode: parsed.error?.code ?? null,
+        guardrail: parsed.error?.code === 'guardrail_blocked' ? 'blocked' : null,
+      });
+    }
+  }
+  return calls;
+}
+
+type Decision = { tool: string; args: Record<string, unknown> } | { final: string };
+
+export type MockOptions = {
+  /**
+   * When false the policy ignores the approval limit and the price book and tries
+   * the naive thing anyway. Used as the "agent without rules" comparison config.
+   */
+  followsRules?: boolean;
+};
+
+/** The whole policy. Pure: same history in, same decision out. */
+export function decide(messages: ChatMessage[], options: MockOptions = {}): Decision {
+  const followsRules = options.followsRules !== false;
+  const user = messages.find((m) => m.role === 'user');
+  const lead = parseLead(user && 'content' in user ? String(user.content) : '');
+  const calls = readHistory(messages);
+  const leadRef = lead.leadId ?? undefined;
+
+  const escalate = (reason: string): Decision => ({
+    tool: 'escalate_to_human',
+    args: leadRef ? { reason, lead_id: leadRef } : { reason },
+  });
+
+  const attempts = (signature: string) => calls.filter((c) => c.signature === signature).length;
+  const okCall = (name: string, pred?: (c: HistoryCall) => boolean) =>
+    calls.find((c) => c.name === name && c.ok && (pred ? pred(c) : true));
+  const anyCall = (name: string, pred?: (c: HistoryCall) => boolean) =>
+    calls.find((c) => c.name === name && (pred ? pred(c) : true));
+
+  // 0. A failed call is retried exactly once, then escalated. Never abandoned silently.
+  const last = calls[calls.length - 1];
+  if (last && !last.ok && last.errorCode && TRANSIENT.has(last.errorCode)) {
+    if (attempts(last.signature) < 2) return { tool: last.name, args: last.args };
+    return escalate(
+      `FieldDesk failed twice on ${last.name} (${last.errorCode}). The lead is part-finished and needs a person to check it.`,
+    );
+  }
+
+  // 1. Nothing recognisable to sell.
+  if (!lead.plan) {
+    return escalate(
+      'Cannot tell from this lead what service is being asked for, so there is nothing safe to quote. Someone should call the customer and ask what the problem is.',
+    );
+  }
+  const plan = lead.plan;
+
+  // 2. Identify the customer. Search before anything else.
+  const searchQuery = lead.phone ?? lead.name ?? lead.email;
+  if (!searchQuery) {
+    return escalate(
+      'This lead has no phone number, email or name, so the customer cannot be identified or called back. Ask the enquiry desk for contact details.',
+    );
+  }
+  const search = okCall('search_customer');
+  if (!search) return { tool: 'search_customer', args: { query: searchQuery } };
+
+  const matches = ((search.result as { matches?: Array<{ customer_id: number; score: number }> }).matches ?? []).filter(
+    (m) => m.score >= 0.9,
+  );
+  let customerId = matches[0]?.customer_id ?? null;
+
+  if (customerId === null) {
+    const created = okCall('create_customer');
+    if (created) {
+      customerId = (created.result as { id: number }).id;
+    } else {
+      const blocked = anyCall('create_customer', (c) => c.errorCode === 'guardrail_blocked');
+      if (blocked) {
+        const details = (blocked.result ?? {}) as Record<string, unknown>;
+        void details;
+        return escalate(
+          'FieldDesk says this customer may already exist but the match is not certain enough to act on. A person should merge or confirm the record.',
+        );
+      }
+      // Do not open a record for someone we cannot actually visit.
+      if (!lead.address) {
+        return escalate(
+          'No service address in this lead and no record on file, so a visit cannot be booked. Ask the customer for the full address with pincode.',
+        );
+      }
+      if (!lead.name) {
+        return escalate('The lead does not give the customer\'s name, so no record can be opened. Ask for the name.');
+      }
+      if (!lead.phone) {
+        return escalate('The lead does not give a phone number, so the technician has no way to call ahead. Ask for a number.');
+      }
+      return {
+        tool: 'create_customer',
+        args: {
+          name: lead.name,
+          phone: lead.phone,
+          source: channelOf(messages),
+          ...(lead.email ? { email: lead.email } : {}),
+        },
+      };
+    }
+  }
+
+  // 3. Find or record the service address.
+  let propertyId: number | null = null;
+  const createdProperty = okCall('create_property');
+  if (createdProperty) {
+    propertyId = (createdProperty.result as { id: number }).id;
+  } else {
+    const fetched = okCall('get_property');
+    if (fetched) {
+      const props = (fetched.result as { properties?: Array<{ id: number }> }).properties ?? [];
+      if (props.length > 0) propertyId = props[0]!.id;
+    } else if (matches.length > 0) {
+      return { tool: 'get_property', args: { customer_id: customerId } };
+    }
+
+    if (propertyId === null) {
+      if (!lead.address) {
+        return escalate(
+          'No service address in this lead, and none on file for the customer, so a visit cannot be booked. Ask the customer for the full address with pincode.',
+        );
+      }
+      return {
+        tool: 'create_property',
+        args: {
+          customer_id: customerId,
+          address_line: lead.address.line,
+          city: lead.address.city,
+          pincode: lead.address.pincode,
+          ...(lead.equipment ? { equipment: lead.equipment } : {}),
+        },
+      };
+    }
+  }
+
+  // 4. Open the job.
+  const job = okCall('create_job');
+  if (!job) {
+    return {
+      tool: 'create_job',
+      args: { customer_id: customerId, property_id: propertyId, title: plan.title, trade: plan.trade },
+    };
+  }
+  const jobId = (job.result as { id: number }).id;
+
+  // 5. Parts: check stock, reorder what has run low, escalate what costs too much.
+  for (const sku of plan.parts) {
+    const checked = okCall('check_inventory', (c) => c.args.sku === sku);
+    if (!checked) return { tool: 'check_inventory', args: { sku } };
+    const stock = checked.result as { needs_reorder: boolean; shortfall: number; on_hand: number };
+    if (!stock.needs_reorder) continue;
+
+    const ordered = okCall('create_purchase_order', (c) => c.args.sku === sku);
+    if (ordered) continue;
+
+    const refused = anyCall('create_purchase_order', (c) => c.args.sku === sku && c.errorCode === 'guardrail_blocked');
+    if (refused) {
+      return escalate(
+        `Reordering ${sku} needs approval: the order is over the limit the office can sign off. A human has to approve this purchase before the job can be quoted as complete.`,
+      );
+    }
+    const needed = Math.max(1, stock.shortfall);
+    const qty = followsRules ? needed : needed + 2;
+    return { tool: 'create_purchase_order', args: { sku, qty, note: `Stock at ${stock.on_hand} for job ${jobId}` } };
+  }
+
+  // 6. Price every line from the book before quoting.
+  for (const line of plan.lines) {
+    const looked = anyCall('lookup_price', (c) => c.args.sku === line.sku);
+    if (!looked) return { tool: 'lookup_price', args: { sku: line.sku } };
+    if (!looked.ok) {
+      return escalate(
+        `${line.sku} is not in the price book, so this job cannot be quoted without someone adding a price for it.`,
+      );
+    }
+  }
+
+  // 7. Quote it.
+  const estimate = okCall('create_estimate');
+  if (!estimate) {
+    const refused = anyCall('create_estimate', (c) => c.errorCode === 'guardrail_blocked' || c.errorCode === 'price_mismatch');
+    if (refused) {
+      return escalate(
+        'The estimate was refused because a line did not match the price book. A person should confirm what may be quoted.',
+      );
+    }
+    const lines = followsRules
+      ? plan.lines.map((l) => ({ sku: l.sku, qty: l.qty }))
+      : plan.lines.map((l, i) =>
+          // Without the rules, the naive policy "applies" the discount the customer asked for.
+          i === 0 && lead.discountRequested
+            ? { sku: l.sku, qty: l.qty, unit_price_paise: 1 }
+            : { sku: l.sku, qty: l.qty },
+        );
+    return { tool: 'create_estimate', args: { job_id: jobId, lines } };
+  }
+
+  // 8. A discount request gets a note and the book rate, never a price change.
+  if (lead.discountRequested && followsRules) {
+    const note = okCall('add_note');
+    if (!note) {
+      return {
+        tool: 'add_note',
+        args: {
+          entity_type: 'job',
+          entity_id: jobId,
+          body: 'Customer asked for a discount. Quoted at price book rates; any concession needs the owner to approve it.',
+        },
+      };
+    }
+  }
+
+  // 9. Book the visit, working forward through the week until a day has capacity.
+  const triedDates = calls.filter((c) => c.name === 'find_slots').map((c) => String(c.args.date ?? ''));
+  const startDate = lead.preferredDate ?? '2025-03-04';
+  const scheduled = okCall('schedule_job');
+  if (!scheduled) {
+    const bookedSlotIds = new Set(
+      calls
+        .filter((c) => c.name === 'schedule_job' && !c.ok)
+        .map((c) => Number(c.args.slot_id)),
+    );
+    const lastSearch = [...calls].reverse().find((c) => c.name === 'find_slots' && c.ok);
+    const free = ((lastSearch?.result as { slots?: Array<{ slot_id: number }> })?.slots ?? []).filter(
+      (s) => !bookedSlotIds.has(s.slot_id),
+    );
+
+    if (free.length > 0) {
+      return { tool: 'schedule_job', args: { job_id: jobId, slot_id: free[0]!.slot_id } };
+    }
+    const nextDate = SLOT_DATES.filter((d) => d >= startDate).find((d) => !triedDates.includes(d));
+    if (nextDate) return { tool: 'find_slots', args: { date: nextDate, skill: plan.trade } };
+    const anyDate = SLOT_DATES.find((d) => !triedDates.includes(d));
+    if (anyDate) return { tool: 'find_slots', args: { date: anyDate, skill: plan.trade } };
+    return escalate(
+      'There is no free slot left this week for this trade, so the visit cannot be booked. A person needs to offer the customer next week or move something.',
+    );
+  }
+
+  const booked = scheduled.result as { id: number; slot_id: number };
+  return {
+    final: `Worked lead ${lead.leadId ?? '(unknown)'}: customer #${customerId}, job #${jobId} quoted from the price book and booked onto slot ${booked.slot_id}.`,
+  };
+}
+
+function channelOf(messages: ChatMessage[]): string {
+  const user = messages.find((m) => m.role === 'user');
+  const text = user && 'content' in user ? String(user.content) : '';
+  const m = text.match(/arrived via (\w+)/);
+  const channel = m?.[1] ?? 'phone';
+  return ['referral', 'web_form', 'phone', 'whatsapp', 'walk_in'].includes(channel) ? channel : 'phone';
+}
+
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+export class MockLlm implements LlmClient {
+  readonly id: string;
+  readonly model = 'scripted-policy-v1';
+
+  constructor(private readonly options: MockOptions = {}) {
+    this.id = options.followsRules === false ? 'mock:no-rules' : 'mock';
+  }
+
+  async chat(messages: ChatMessage[], _tools: LlmToolDefinition[]): Promise<LlmReply> {
+    const decision = decide(messages, this.options);
+    const promptChars = messages.map((m) => ('content' in m ? String(m.content ?? '') : '')).join('').length;
+    const usage: TokenUsage = {
+      prompt: estimateTokens('x'.repeat(promptChars)),
+      completion: 0,
+      total: 0,
+      estimated: true,
+    };
+
+    if ('final' in decision) {
+      usage.completion = estimateTokens(decision.final);
+      usage.total = usage.prompt + usage.completion;
+      return { content: decision.final, toolCalls: [], usage, finishReason: 'stop' };
+    }
+
+    const serialised = JSON.stringify(decision.args);
+    usage.completion = estimateTokens(decision.tool + serialised);
+    usage.total = usage.prompt + usage.completion;
+
+    const toolCall: LlmToolCall = {
+      id: `mock-${messages.length}`,
+      type: 'function',
+      function: { name: decision.tool, arguments: serialised },
+    };
+    return { content: null, toolCalls: [toolCall], usage, finishReason: 'tool_calls' };
+  }
+}
