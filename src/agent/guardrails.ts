@@ -1,6 +1,7 @@
 import type { FieldDeskClient } from './client.js';
 import { bestDuplicate, matchCustomers, normalizePhone, type CustomerLike } from '../util/fuzzy.js';
 import { formatPaise } from '../util/money.js';
+import { extractLeadFacts, type LeadFacts } from '../util/leadFacts.js';
 
 /**
  * Guardrails sit between the agent and the API. They exist because a prompt is
@@ -21,6 +22,10 @@ export type GuardrailContext = {
   client: FieldDeskClient;
   /** Customer searches made during this run, so "search before you create" can be checked. */
   searches: Array<{ query: string }>;
+  /** What the lead text itself provided, parsed before the run started. */
+  leadFacts?: LeadFacts;
+  /** Service addresses this run has read or created so far. */
+  propertiesKnown?: number;
 };
 
 export type Guardrail = {
@@ -187,9 +192,34 @@ export const noInventedDetails: Guardrail = {
   },
 };
 
+/**
+ * A customer record with no address attached is a dead row: it cannot be
+ * quoted, scheduled or invoiced, and it is the write a run leaves behind when
+ * it starts work before reading the lead properly. The office rule is simple —
+ * find out where the work happens before you open the file.
+ */
+export const noPrematureCustomer: Guardrail = {
+  name: 'no-premature-customer',
+  appliesTo: ['create_customer'],
+  async check(_args, ctx) {
+    const facts = ctx.leadFacts ?? extractLeadFacts('');
+    if (facts.hasServiceAddress) return ALLOW;
+    if ((ctx.propertiesKnown ?? 0) > 0) return ALLOW;
+    const missing = facts.pincode === null
+      ? 'no 6-digit pincode'
+      : 'a pincode but nothing that reads as a street address';
+    return block(
+      'no-premature-customer',
+      `The lead gives ${missing}, and no address is on file for anyone it matches, so this record could not be scheduled or invoiced. Read the existing address with get_property if the customer is already known, or ask for the full service address and escalate; do not open the file first.`,
+      { pincode: facts.pincode, address_hints: facts.addressHints, properties_known: ctx.propertiesKnown ?? 0 },
+    );
+  },
+};
+
 export const DEFAULT_GUARDRAILS: Guardrail[] = [
   noInventedDetails,
   noDuplicateCustomers,
+  noPrematureCustomer,
   priceBookOnly,
   purchaseApprovalLimit,
 ];

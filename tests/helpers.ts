@@ -38,8 +38,12 @@ export type TestRig = {
   close(): Promise<void>;
 };
 
+/** A lead with a complete address, so address-dependent guardrails stay out of the way by default. */
+export const DEFAULT_LEAD_TEXT =
+  'Test lead, 9777000111. AC not cooling. Address: Flat 11, Orchid Towers, Aundh, Pune 411007.';
+
 /** A real HTTP server on an ephemeral port, because the tools speak HTTP, not function calls. */
-export async function startRig(opts: { guardrails?: Guardrail[]; taskId?: string; timeoutMs?: number } = {}): Promise<TestRig> {
+export async function startRig(opts: { guardrails?: Guardrail[]; taskId?: string; timeoutMs?: number; leadText?: string } = {}): Promise<TestRig> {
   const { db, app } = freshServer();
   const server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, () => resolve(s));
@@ -55,7 +59,7 @@ export async function startRig(opts: { guardrails?: Guardrail[]; taskId?: string
   });
   const ctx: ToolContext = {
     client,
-    state: newRunState(),
+    state: newRunState(opts.leadText ?? DEFAULT_LEAD_TEXT),
     guardrails: opts.guardrails ?? DEFAULT_GUARDRAILS,
   };
   return {

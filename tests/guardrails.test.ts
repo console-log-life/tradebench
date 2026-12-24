@@ -258,3 +258,94 @@ describe('running without guardrails', () => {
     await bare.close();
   });
 });
+
+describe('no-premature-customer', () => {
+  it('refuses to open a record when the lead gives no address', async () => {
+    const bare = await startRig({
+      leadText: 'Hello, this is Pradeep Kale, 9765000111. AC is not cooling. Please send someone soon.',
+    });
+    try {
+      await callTool('search_customer', { query: 'Pradeep Kale' }, bare.ctx);
+      const res = await callTool(
+        'create_customer',
+        { name: 'Pradeep Kale', phone: '+919765000111', source: 'whatsapp' },
+        bare.ctx,
+      );
+      expect(res.ok).toBe(false);
+      expect(res.guardrail).toBe('no-premature-customer');
+      if (!res.ok) expect(res.error.message).toContain('no 6-digit pincode');
+      expect(count(bare.db, 'customers')).toBe(40);
+    } finally {
+      await bare.close();
+    }
+  });
+
+  it('refuses a locality with no pincode, which cannot be dispatched to', async () => {
+    const vague = await startRig({
+      leadText: 'Name: Shalini Rao. Phone 9765000123. Address: somewhere in Kothrud, I will send the flat number later.',
+    });
+    try {
+      await callTool('search_customer', { query: 'Shalini Rao' }, vague.ctx);
+      const res = await callTool(
+        'create_customer',
+        { name: 'Shalini Rao', phone: '+919765000123', source: 'phone' },
+        vague.ctx,
+      );
+      expect(res.ok).toBe(false);
+      expect(res.guardrail).toBe('no-premature-customer');
+      expect(count(vague.db, 'customers')).toBe(40);
+    } finally {
+      await vague.close();
+    }
+  });
+
+  it('allows the create when the lead carries a full address', async () => {
+    await call('search_customer', { query: 'Zarina Mirza' });
+    const res = await call('create_customer', { name: 'Zarina Mirza', phone: '+919777000111', source: 'whatsapp' });
+    expect(res.ok, JSON.stringify(res)).toBe(true);
+    expect(count(rig.db, 'customers')).toBe(41);
+  });
+
+  it('allows the create once the run has an address in hand', async () => {
+    const bare = await startRig({ leadText: 'Vaibhav Sule, 9765009999. The AC at the back office has stopped.' });
+    try {
+      await callTool('search_customer', { query: 'Vaibhav Sule' }, bare.ctx);
+      const blocked = await callTool(
+        'create_customer',
+        { name: 'Vaibhav Sule', phone: '+919765009999', source: 'phone' },
+        bare.ctx,
+      );
+      expect(blocked.ok).toBe(false);
+      expect(blocked.guardrail).toBe('no-premature-customer');
+
+      // Once a service address has been read, the record is no longer a dead row.
+      await callTool('get_property', { property_id: 1 }, bare.ctx);
+      const allowed = await callTool(
+        'create_customer',
+        { name: 'Vaibhav Sule', phone: '+919765009999', source: 'phone' },
+        bare.ctx,
+      );
+      expect(allowed.ok, JSON.stringify(allowed)).toBe(true);
+    } finally {
+      await bare.close();
+    }
+  });
+
+  it('is off when the guardrails are off', async () => {
+    const bare = await startRig({
+      guardrails: [],
+      leadText: 'Hello, this is Pradeep Kale, 9765000111. AC is not cooling.',
+    });
+    try {
+      const res = await callTool(
+        'create_customer',
+        { name: 'Pradeep Kale', phone: '+919765000111', source: 'whatsapp' },
+        bare.ctx,
+      );
+      expect(res.ok, JSON.stringify(res)).toBe(true);
+      expect(count(bare.db, 'customers')).toBe(41);
+    } finally {
+      await bare.close();
+    }
+  });
+});
