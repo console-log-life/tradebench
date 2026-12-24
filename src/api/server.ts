@@ -9,6 +9,11 @@ import { formatPaise, taxOn } from '../util/money.js';
 export type ServerOptions = {
   /** Token required by the /__admin routes. */
   adminToken?: string;
+  /**
+   * Extra routes, mounted after the API and before the error handler so they
+   * get the same error handling. The studio UI uses this.
+   */
+  extend?: (app: Express) => void;
 };
 
 const MAX_PAGE_SIZE = 50;
@@ -615,6 +620,8 @@ export function createServer(db: Db, options: ServerOptions = {}): Express & { f
       .all(...args, p.pageSize, p.offset);
     res.json(envelope(rows, total, p));
   });
+
+  options.extend?.(app);
 
   // ---- error handler ------------------------------------------------------------------------
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

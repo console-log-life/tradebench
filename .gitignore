@@ -11,3 +11,4 @@ data/
 reports/*.json
 reports/*.md
 !reports/.gitkeep
+ui/dist/
