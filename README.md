@@ -4,6 +4,10 @@ A sandbox clone of a small HVAC/plumbing business's back office, an agent that d
 
 Built by Apeksha Jain.
 
+![The studio: a lead worked end to end, a guardrail refusing an invented price, and a failed eval task opened down to its assertions](docs/demo.gif)
+
+*Recorded against the deterministic scripted policy, not a language model — see [About the mock](#about-the-mock).*
+
 ---
 
 ## Why it exists
@@ -109,7 +113,17 @@ The studio has three panes:
 - **Middle** — paste an inbound lead, pick the agent and whether guardrails are on, and watch each step: the tool, its arguments, the result. Guardrail refusals are highlighted in amber, API errors in red.
 - **Right** — the eval reports. Click a run, then a task, to see every assertion with its actual-vs-expected detail, and the exact rows the run wrote.
 
-A 20-second screen recording belongs at `docs/demo.gif`; the shot list is in [docs/RECORDING.md](docs/RECORDING.md). **It is not recorded yet** — this repo was built in a headless environment with no screen capture, and I would rather ship a missing GIF than a staged one.
+The GIF at the top of this README is that, in 22 seconds: the discount lead worked to completion, then the same lead run by the careless policy so the `price-book-only` guardrail refuses an estimate line submitted at 1 paisa against a book price of INR 1,300, then an eval report opened down to a failing task's assertions and the two writes it should not have made.
+
+It is recorded by a script, not by hand, so it can be redone whenever the UI changes:
+
+```bash
+npm install --no-save playwright-core ffmpeg-static   # not in package.json, to keep `npm ci` small
+npm run seed && npm run ui:build
+node scripts/record-demo.mjs
+```
+
+[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout.
 
 ## Eval results
 

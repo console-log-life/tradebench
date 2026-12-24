@@ -1,10 +1,22 @@
 # Recording the 20-second demo
 
-The GIF belongs at `docs/demo.gif`. Once it exists, add this line under the "Demo" heading in the README:
+The GIF lives at `docs/demo.gif` and is embedded at the top of the README.
 
-```markdown
-![TradeBench Studio: a lead worked end to end, and an eval report](docs/demo.gif)
+## The automatic way
+
+```bash
+npm install --no-save playwright-core ffmpeg-static
+npm run seed && npm run ui:build
+node scripts/record-demo.mjs
 ```
+
+`scripts/record-demo.mjs` starts the API on port 4555 against a throwaway copy of the base snapshot, drives the UI through the shot list below in a headless browser, and converts the video to a GIF (900px wide, 11 fps, 128 colours). It generates an eval report first if `reports/` has no JSON in it.
+
+Neither tool is a declared dependency, so `npm ci` stays small. `playwright-core` drives whichever Chromium-based browser is already installed — Edge by default; set `DEMO_BROWSER_CHANNEL=chrome` for Chrome. `ffmpeg-static` is only used if there is no `ffmpeg` on your PATH.
+
+## Recording it by hand instead
+
+Use Win+Alt+R, or any screen recorder, and follow the same shot list.
 
 ## Setup
 
