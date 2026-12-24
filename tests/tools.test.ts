@@ -207,3 +207,67 @@ describe('failures from the sandbox', () => {
     await slow.close();
   });
 });
+
+describe('resolve_date', () => {
+  it('turns a weekday into the date the diary uses', async () => {
+    const res = await call('resolve_date', { phrase: 'Wednesday' });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const data = res.data as { date: string; today: string; interpretation: string };
+      expect(data.date).toBe('2025-03-05');
+      expect(data.today).toBe('2025-03-03');
+      expect(data.interpretation).toContain('2025-03-05');
+    }
+  });
+
+  it('refuses a phrase that is not a day instead of picking one', async () => {
+    const res = await call('resolve_date', { phrase: 'whenever suits you' });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe('unresolvable_date');
+      expect(res.error.message).toMatch(/Ask the customer/);
+    }
+  });
+
+  it('rejects an empty phrase before it reaches the resolver', async () => {
+    const res = await call('resolve_date', { phrase: '' });
+    expect(res.ok).toBe(false);
+    expect(res.invalid).toBe(true);
+  });
+});
+
+describe('lookup_price and labour', () => {
+  it('says whether a price already covers the technician time', async () => {
+    const flat = await call('lookup_price', { sku: 'SVC-AC-WETSERVICE' });
+    expect(flat.ok).toBe(true);
+    if (flat.ok) expect((flat.data as { labour_included: boolean }).labour_included).toBe(true);
+
+    const diag = await call('lookup_price', { sku: 'SVC-AC-DIAG' });
+    expect(diag.ok).toBe(true);
+    if (diag.ok) expect((diag.data as { labour_included: boolean }).labour_included).toBe(false);
+
+    const part = await call('lookup_price', { sku: 'PRT-CAP-45UF' });
+    expect(part.ok).toBe(true);
+    if (part.ok) expect((part.data as { labour_included: boolean }).labour_included).toBe(false);
+  });
+
+  it('returns the hourly rates for a trade and ignores the fault wording', async () => {
+    const res = await call('lookup_price', { kind: 'labour', trade: 'hvac', query: 'compressor replacement' });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const data = res.data as { entries: Array<{ sku: string }>; note?: string };
+      expect(data.entries.map((e) => e.sku)).toContain('LAB-HVAC-HR');
+      expect(data.note).toMatch(/priced by the hour/);
+    }
+  });
+
+  it('still filters a service search by the words given', async () => {
+    const res = await call('lookup_price', { kind: 'service', query: 'wet service' });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const data = res.data as { entries: Array<{ sku: string; labour_included: boolean }> };
+      expect(data.entries.map((e) => e.sku)).toContain('SVC-AC-WETSERVICE');
+      expect(data.entries.every((e) => typeof e.labour_included === 'boolean')).toBe(true);
+    }
+  });
+});
