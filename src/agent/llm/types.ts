@@ -41,7 +41,12 @@ export interface LlmClient {
 }
 
 export class LlmError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly status?: number,
+    /** True when the provider turned us away for rate limiting rather than for anything we did. */
+    readonly rateLimited = false,
+  ) {
     super(message);
     this.name = 'LlmError';
   }

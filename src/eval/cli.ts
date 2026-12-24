@@ -73,6 +73,11 @@ async function main(): Promise<void> {
     configs,
     k,
     concurrency: Number(args.concurrency ?? 4),
+    onRateLimit: (task, attempt, waitMs, message) => {
+      console.log(
+        `       rate limited on ${task.id} (attempt ${attempt}); waiting ${Math.round(waitMs / 1000)}s and running it again. ${message}`,
+      );
+    },
     onProgress: (record, done, total) => {
       if (quiet) return;
       const mark = record.score.passed ? 'pass' : 'FAIL';

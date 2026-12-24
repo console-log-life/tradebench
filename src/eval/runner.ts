@@ -117,6 +117,39 @@ export async function runOnce(task: Task, config: EvalConfig, runIndex: number):
   }
 }
 
+/**
+ * A run killed by the provider's rate limiter tells us nothing about the agent,
+ * so the whole attempt is thrown away and started again from a clean snapshot.
+ */
+export const RATE_LIMIT_RUN_RETRIES = 3;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function runOnceAllowingRateLimits(
+  task: Task,
+  config: EvalConfig,
+  runIndex: number,
+  options: {
+    retries?: number;
+    onRateLimit?: (attempt: number, waitMs: number, message: string) => void;
+    /** Injectable for tests; defaults to the real thing. */
+    sleepImpl?: (ms: number) => Promise<void>;
+    runImpl?: (task: Task, config: EvalConfig, runIndex: number) => Promise<RunRecord>;
+  } = {},
+): Promise<RunRecord> {
+  const retries = options.retries ?? RATE_LIMIT_RUN_RETRIES;
+  const wait = options.sleepImpl ?? sleep;
+  const attemptRun = options.runImpl ?? runOnce;
+
+  for (let attempt = 0; ; attempt++) {
+    const record = await attemptRun(task, config, runIndex);
+    if (!record.run.rate_limited || attempt >= retries) return record;
+    const waitMs = Math.min(60_000, 5_000 * 2 ** attempt);
+    options.onRateLimit?.(attempt + 1, waitMs, record.run.error ?? 'rate limited');
+    await wait(waitMs);
+  }
+}
+
 export type RunnerOptions = {
   tasks: Task[];
   configs: EvalConfig[];
@@ -124,6 +157,7 @@ export type RunnerOptions = {
   k: number;
   concurrency?: number;
   onProgress?: (record: RunRecord, done: number, total: number) => void;
+  onRateLimit?: (task: Task, attempt: number, waitMs: number, message: string) => void;
 };
 
 /** Run the whole grid: every config x every task x k attempts. */
@@ -144,7 +178,9 @@ export async function runEval(options: RunnerOptions): Promise<RunRecord[]> {
       const index = cursor++;
       const job = jobs[index];
       if (!job) return;
-      const record = await runOnce(job.task, job.config, job.runIndex);
+      const record = await runOnceAllowingRateLimits(job.task, job.config, job.runIndex, {
+        onRateLimit: (attempt, waitMs, message) => options.onRateLimit?.(job.task, attempt, waitMs, message),
+      });
       results.push(record);
       options.onProgress?.(record, results.length, jobs.length);
     }

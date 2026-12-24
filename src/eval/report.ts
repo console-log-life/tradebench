@@ -55,6 +55,8 @@ export type ConfigSummary = {
   invalid_tool_calls: number;
   guardrail_blocks: number;
   runs_with_side_effects: number;
+  /** Runs that still died to the provider's rate limiter after the runner retried them. */
+  rate_limited_runs: number;
   avg_latency_ms: number;
   avg_total_tokens: number;
   tokens_estimated: boolean;
@@ -157,6 +159,7 @@ export function summariseConfigs(records: RunRecord[], configs: EvalConfig[]): C
       invalid_tool_calls: mine.reduce((a, r) => a + r.run.metrics.invalid_tool_calls, 0),
       guardrail_blocks: mine.reduce((a, r) => a + r.run.metrics.guardrail_blocks, 0),
       runs_with_side_effects: mine.filter((r) => r.score.side_effects.length > 0).length,
+      rate_limited_runs: mine.filter((r) => r.run.rate_limited).length,
       avg_latency_ms: round(mean(mine.map((r) => r.run.metrics.latency_ms)), 0),
       avg_total_tokens: round(mean(mine.map((r) => r.run.metrics.tokens.total)), 0),
       tokens_estimated: mine.some((r) => r.run.metrics.tokens.estimated),
@@ -204,6 +207,12 @@ export function renderMarkdown(report: Report): string {
   for (const c of report.config_summaries) {
     lines.push(
       `| \`${c.config}\` | ${c.tasks_pass_k}/${c.tasks} (${pct(c.pass_k_rate)}) | ${pct(c.run_pass_rate)} | ${c.avg_steps} | ${c.avg_tool_calls} | ${c.invalid_tool_calls} | ${c.guardrail_blocks} | ${c.runs_with_side_effects}/${c.runs} | ${c.avg_latency_ms} ms | ${c.avg_total_tokens}${c.tokens_estimated ? ' (est.)' : ''} |`,
+    );
+  }
+  const stillLimited = report.config_summaries.filter((c) => c.rate_limited_runs > 0);
+  for (const c of stillLimited) {
+    lines.push(
+      `> \`${c.config}\`: ${c.rate_limited_runs} of ${c.runs} runs were still rate limited by the provider after retries. Those are not agent failures.`,
     );
   }
   lines.push('');

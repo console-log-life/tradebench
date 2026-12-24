@@ -93,6 +93,7 @@ const RUN: AgentRun = {
   final_message: 'done',
   escalation_reason: null,
   error: null,
+  rate_limited: false,
   metrics: {
     steps: 9,
     tool_calls: 8,

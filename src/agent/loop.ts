@@ -49,6 +49,8 @@ export type AgentRun = {
   final_message: string | null;
   escalation_reason: string | null;
   error: string | null;
+  /** The run died because the provider was rate limiting us, not because the agent went wrong. */
+  rate_limited: boolean;
   metrics: RunMetrics;
   trace: TraceEntry[];
 };
@@ -101,6 +103,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRun> {
   let outcome: RunOutcome = 'step_limit';
   let finalMessage: string | null = null;
   let error: string | null = null;
+  let rateLimited = false;
 
   for (let step = 1; step <= maxSteps; step++) {
     metrics.steps = step;
@@ -112,6 +115,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRun> {
     } catch (e) {
       outcome = 'llm_error';
       error = e instanceof LlmError ? `${e.name}: ${e.message}` : e instanceof Error ? e.message : String(e);
+      rateLimited = e instanceof LlmError && e.rateLimited;
       break;
     }
     const llmMs = Date.now() - llmStarted;
@@ -204,6 +208,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRun> {
     final_message: finalMessage,
     escalation_reason: ctx.state.escalationReason,
     error,
+    rate_limited: rateLimited,
     metrics: { ...metrics, latency_ms: Date.now() - startedAt, tokens },
     trace,
   };
