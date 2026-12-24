@@ -126,7 +126,7 @@ npm run seed && npm run ui:build
 node scripts/record-demo.mjs
 ```
 
-[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout.
+[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout. Two reasons it is not the real model, now that there is a key for one: the shot list needs a guardrail refusal, and the real model never triggered a guardrail in 11 runs (see above), so that frame cannot be filmed with it; and a real run takes 70-160 seconds against a 100-request daily cap, which a 22-second recording cannot show and the budget could not spare. The real-model evidence is in the reports, not the GIF.
 
 ## Eval results
 
