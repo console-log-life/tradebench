@@ -20,7 +20,8 @@
     "lint": "eslint .",
     "ui": "vite --config ui/vite.config.ts",
     "ui:build": "vite build --config ui/vite.config.ts",
-    "eval:compare": "tsx src/eval/cli.ts --configs mock:no-rules,mock:no-rules/noguardrails"
+    "eval:compare": "tsx src/eval/cli.ts --configs mock:no-rules,mock:no-rules/noguardrails",
+    "eval:rerun-slice": "node scripts/rerun-slice.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",
