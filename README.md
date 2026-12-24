@@ -80,7 +80,7 @@ npm run seed          # builds data/fielddesk.sqlite and the eval snapshots
 Everything works. The agent runs on `MockLLM`, a deterministic scripted policy (see [the honest caveat](#about-the-mock) below).
 
 ```bash
-npm test              # 130 tests
+npm test              # 149 tests
 npm run eval:mock     # all 30 tasks, k=3, scored
 npm run eval:compare  # guardrails on vs off, in one report
 ```
@@ -127,19 +127,49 @@ node scripts/record-demo.mjs
 
 ## Eval results
 
-Both tables are from real runs committed in [reports/](reports/). Nothing here is estimated except token counts where noted.
+Read this section in order. The first table is the one that would tell you whether the agent is any good, and it is empty.
 
-### Does the harness work? (`reports/reference-mock-k3.md`)
+### Real model: not run
 
-30 tasks, k=3, 90 runs, about 20 seconds on a laptop:
+**There are no real-model numbers in this README.** `npm run eval -- --llm groq` has never completed against Groq here, because there is no `GROQ_API_KEY` to run it with. Asked for a single task, the harness says so and stops:
+
+```
+$ npm run eval -- --llm groq --k 1 --tasks 01-happy --concurrency 1
+Config "groq" needs GROQ_API_KEY. Copy .env.example to .env and add a key,
+or run "npm run eval:mock" to use the scripted policy.
+```
+
+So the following are all absent, and nothing below substitutes for them:
+
+| what is missing | why it matters |
+| --- | --- |
+| pass^k for a named model | the only number that measures an agent rather than a harness |
+| per-category pass rates | which kinds of lead a model actually mishandles |
+| failure-mode analysis | the useful output — what goes wrong and how often |
+| real-model guardrails on/off | whether guardrails help a model, not just a scripted policy |
+| avg latency and real token counts | the mock's token counts are estimates, not billed usage |
+
+To produce them, put a Groq key in `.env` (see [.env.example](.env.example)) and run:
+
+```bash
+npm run eval -- --k 3 --concurrency 2
+```
+
+That is 30 tasks × 3 runs with two in flight at a time, and it writes `reports/<timestamp>.json` and `.md` in the same format as the tables below, with the exact model name recorded in the report. The adapter backs off on 429s using `retry-after` and Groq's `x-ratelimit-reset-*` headers, and a run that is still rate limited after retries is re-run from a clean snapshot rather than scored as an agent failure — so a throttled account slows the eval down instead of corrupting it.
+
+### Harness check: the scripted policy (`reports/reference-mock-k3.md`)
+
+**This is a sanity check that the harness and the scorer work. It is not an agent score.** The runner is `MockLLM`, a deterministic scripted policy, not a language model — see [About the mock](#about-the-mock). 30 tasks, k=3, 90 runs, about 20 seconds on a laptop:
 
 | config | pass^k | runs passed | avg steps | invalid tool calls | guardrail blocks | runs with side effects | avg tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `mock` | **30/30 (100%)** | 100% | 8.7 | 0 | 9 | 0/90 | 6,973 (est.) |
+| `mock` (scripted policy) | 30/30 | 100% | 8.7 | 0 | 9 | 0/90 | 6,973 (est.) |
+
+All it establishes: the sandbox is deterministic, the 30 tasks are satisfiable, the assertions and the side-effect check fire on the right rows, and a clean run scores clean. A policy written against the same rules the tasks encode *ought* to pass all of them; if it did not, the harness would be broken. Read it as a green test suite, not as a result.
 
 ### What the guardrails are worth (`reports/reference-guardrails-k3.md`)
 
-The same 30 tasks, k=3, run by a *careless* policy — one that creates customers without searching, fills in an address it was never given, applies the discount the customer asked for, and orders whatever the shortfall comes to. Once with the guardrails in place, once without:
+Also the scripted policy, not a model — specifically `mock:no-rules`, a *careless* variant of it that creates customers without searching, fills in an address it was never given, applies the discount the customer asked for, and orders whatever the shortfall comes to. The same 30 tasks, k=3, once with the guardrails in place and once without. Only the enforcement changes between the two rows; the policy is identical:
 
 | config | pass^k | runs with side effects | guardrail blocks |
 | --- | --- | --- | --- |
@@ -164,23 +194,14 @@ What those numbers actually say:
 - **The guardrails stop real damage.** Without them the careless policy duplicated customers on 3 of 4 existing-customer tasks and placed every over-limit purchase order. Side effects — writes the task did not call for — went from 6 runs in 90 to 30 in 90.
 - **They do not make a bad policy correct.** Guardrails on, the careless policy still fails 5 tasks. On the two `ambiguous_lead` failures it is blocked from inventing an address, escalates correctly, and still fails — because by then it had already opened a customer record it had no business opening. A guardrail that fires late limits the blast radius; it does not undo the mistake.
 - **`price_trap` fails 0/3 in both columns, and that is the point.** The price-book rule is enforced twice: once in the guardrail, and once in the API, which rejects any estimate line whose submitted price disagrees with the book. So with guardrails off the *prices* still hold — but the careless policy, refused by the API instead of coached by the guardrail, escalates rather than quoting at the book rate, which these tasks count as a failure. Defence in depth protected the data and still lost the task.
-
-### No real-model numbers yet
-
-I have not run `npm run eval` against Groq, because no `GROQ_API_KEY` was present in the environment this was built in. There are no invented numbers in this README. To produce them:
-
-```bash
-npm run eval -- --k 3 --concurrency 2
-```
-
-That writes `reports/<timestamp>.json` and `.md` in the same format as the two above.
+- **This says nothing about any model.** It is a controlled experiment on one hand-written policy. Whether guardrails help a language model is an open question here, answerable only by the run described above.
 
 <a id="about-the-mock"></a>
 ### About the mock
 
 `MockLLM` is not a language model and the README should not let you think it is. It is a deterministic scripted policy in [src/agent/llm/mock.ts](src/agent/llm/mock.ts) that reads the same two things a model reads — the lead text and the results of its own earlier tool calls — and applies fixed rules. **It never sees a task's assertions.** It exists so the harness can be tested and so CI can run the whole eval without a key.
 
-Its 30/30 therefore measures the harness and the sandbox, not any model's competence. The number that says something about agent design is the guardrails-on-versus-off comparison, where the policy is held constant and only the enforcement changes.
+Its 30/30 therefore measures the harness and the sandbox, not any model's competence, and it is not an agent result in any form. The closest thing here to a finding about agent design is the guardrails-on-versus-off comparison, and even that is about enforcement around a fixed policy, not about a model.
 
 ## Task categories
 
@@ -219,7 +240,7 @@ The scorer's own tests include a correct end state that passes, a wrong one that
 
 ## Tests
 
-130 tests across 6 files, all green:
+149 tests across 7 files, all green:
 
 | file | n | covers |
 | --- | --- | --- |
@@ -229,12 +250,13 @@ The scorer's own tests include a correct end state that passes, a wrong one that
 | [tests/fuzzy.test.ts](tests/fuzzy.test.ts) | 15 | Phone and name normalisation, and that two Patils at one address stay two people. |
 | [tests/loop.test.ts](tests/loop.test.ts) | 15 | The loop end to end on seven scenario groups, plus the step limit and the retry-then-escalate path. |
 | [tests/scorer.test.ts](tests/scorer.test.ts) | 32 | Every assertion kind, side-effect detection, whole-run scoring, and that no task passes on an untouched database. |
+| [tests/ratelimit.test.ts](tests/ratelimit.test.ts) | 19 | `retry-after` and `x-ratelimit-reset-*` parsing, the backoff schedule and its ceiling, which statuses are retried, and that a rate-limited run is re-run rather than scored as a failure. |
 
 That last one matters: a task whose assertions already hold before the agent runs proves nothing, so the suite asserts that all 30 tasks fail on a clean snapshot.
 
 ## Known limitations
 
-- **No real-model numbers.** As above. The Groq adapter is written and typed, with retry on 429 and 5xx, but it has not been run against the live API.
+- **No real-model numbers.** As above, and this is the biggest gap in the project. The Groq adapter is written, typed and unit-tested, with backoff on 429 and retry on 5xx, but it has never been run against the live API. Everything quantitative in this README is the scripted policy.
 - **The mock is a reference policy, not a baseline.** It cannot tell you whether a task is hard. Only a real model can.
 - **Assertions lean on determinism.** Because snapshots are fixed, some tasks assert on known row ids. That is robust across models but brittle if the seed changes; `npm test` would catch it, but it is a seam.
 - **The lead parser is the mock's weak point, not the agent's.** Several regex rules exist only so the scripted policy can read a lead at all. A real model needs none of them, and a lead phrased unusually will defeat the mock while a model handles it fine. Mock failures are not evidence the task is bad.
