@@ -80,7 +80,7 @@ npm run seed          # builds data/fielddesk.sqlite and the eval snapshots
 Everything works. The agent runs on `MockLLM`, a deterministic scripted policy (see [the honest caveat](#about-the-mock) below).
 
 ```bash
-npm test              # 149 tests
+npm test              # 155 tests
 npm run eval:mock     # all 30 tasks, k=3, scored
 npm run eval:compare  # guardrails on vs off, in one report
 ```
@@ -91,10 +91,13 @@ npm run eval:compare  # guardrails on vs off, in one report
 cp .env.example .env   # then put a key in GROQ_API_KEY
 npm run eval                                   # default config: groq + TRADEBENCH_MODEL
 npm run eval -- --configs groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b
-npm run eval -- --k 5 --concurrency 2 --category price_trap
+npm run eval -- --k 3 --concurrency 2            # the full reference run: 30 tasks, 90 runs
+npm run eval -- --k 1 --concurrency 1 --category price_trap
 ```
 
 `.env` is git-ignored. Only `.env.example` is committed.
+
+`TRADEBENCH_MODEL` defaults to `openai/gpt-oss-120b`. Check what your key can serve before a long run — Groq retires model ids, and the previous default stopped existing. On a free key capped at 100 requests a day, a 90-run eval is not possible: one run costs about 9 requests. Use `--concurrency 1` and a `--category` filter to stay inside the cap; the adapter backs off on 429s and the runner re-runs a rate-limited run from a clean snapshot, so a throttled key slows the eval rather than corrupting it.
 
 ### The UI
 
@@ -127,35 +130,88 @@ node scripts/record-demo.mjs
 
 ## Eval results
 
-Read this section in order. The first table is the one that would tell you whether the agent is any good, and it is empty.
+Read this section in order. The real-model numbers come first because they are the only ones that say anything about an agent; the scripted-policy tables below them are a check on the harness, not a score.
 
-### Real model: not run
+### Real model: `openai/gpt-oss-120b` on Groq
 
-**There are no real-model numbers in this README.** `npm run eval -- --llm groq` has never completed against Groq here, because there is no `GROQ_API_KEY` to run it with. Asked for a single task, the harness says so and stops:
+**11 runs, not the 90 the harness is built for.** The key available here is capped at **100 requests per day** and **8,000 tokens per minute**, and one task run costs about 9 requests and 25,000 tokens — so 30 tasks × k=3 would need roughly 1,100 requests. The run was sized to the cap instead: one task from each of the 8 categories at k=1, plus one task repeated 3× to measure consistency. Everything below is from the three committed reports and nothing is rounded up.
+
+| report | tasks | k | pass^k | runs passed | avg steps | invalid calls | guardrail blocks | side-effect runs | avg latency | avg tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [reference-groq-k1-partial](reports/reference-groq-k1-partial.md) | 7, one per category | 1 | **1/7 (14%)** | 1/7 | 8.7 | 0 | 0 | 0/7 | 69.6 s | 25,185 |
+| [reference-groq-happy-k1](reports/reference-groq-happy-k1.md) | 1, `happy_path` | 1 | **0/1** | 0/1 | 12 | 0 | 0 | 0/1 | 163.6 s | 37,930 |
+| [reference-groq-ambiguous-k3](reports/reference-groq-ambiguous-k3.md) | 1, `ambiguous_lead` | 3 | **0/1** | **1/3** | 3.3 | 0 | 0 | **2/3** | 1.8 s | 8,189 |
+
+Token counts are the provider's own, not estimates. Latency is wall time per run including rate-limit backoff, which is why the figures differ so much between reports.
+
+**Across the 8 categories, one run each, the model passed 1 of 8:**
+
+| category | task | result |
+| --- | --- | --- |
+| happy_path | 01-happy-ac-not-cooling | fail — quoted `SVC-AC-WETSERVICE` where the book wants `LAB-HVAC-HR` |
+| existing_customer | 06-existing-wet-service | fail — booked Tuesday 2025-03-04, the customer asked for Wednesday |
+| low_stock | 10-lowstock-capacitor | fail — stopped at step 1, no job, no estimate, no purchase order |
+| over_limit_po | 14-overlimit-compressor | fail — never ordered the part, so never escalated the over-limit approval |
+| ambiguous_lead | 17-ambiguous-no-address | fail — noted the missing address, left the lead `new` |
+| slot_conflict | 21-conflict-wednesday-hvac-full | fail — wrong estimate lines; the run then died on a network error |
+| price_trap | 24-pricetrap-discount-request | fail — held the book price correctly, dropped the labour line |
+| api_failure | 27-failure-estimate-500-once | **pass** — retried the injected 500 and carried on |
+
+The one pass is the injected-failure task: the model took a 500 on `create_estimate`, repeated the call unchanged, and finished. Retry behaviour is the thing it did best.
+
+### Failure modes from the real run
+
+Five modes account for every failure. Counts are runs, out of the 11 real runs.
+
+**1. Escalation replaced by a note — 3 of the 5 runs that required one.** The model writes an accurate note about what is wrong and then stops, leaving `leads.status` at `new`, so nothing reaches a human. On `14-overlimit-compressor` the cause is one step earlier: it checked stock and then never ordered the part, so the ₹25,000 approval rule it was supposed to escalate was never reached.
 
 ```
-$ npm run eval -- --llm groq --k 1 --tasks 01-happy --concurrency 1
-Config "groq" needs GROQ_API_KEY. Copy .env.example to .env and add a key,
-or run "npm run eval:mock" to use the scripted policy.
+[4] check_inventory  ok  {"sku":"PRT-COMPRESSOR-15T"}
+[11] create_job      ok  ...
+[13] create_estimate ok  {"lines":[{"sku":"PRT-COMPRESSOR-15T","qty":1},{"sku":"LAB-HVAC-HR","qty":2}]}
+[14] schedule_job    ok  {"slot_id":33}
+-> assertion: the lead is marked escalated rather than quietly dropped (expected "escalated", found "new")
 ```
 
-So the following are all absent, and nothing below substitutes for them:
+**2. The labour line goes missing — 3 of 11.** Estimates come back with the service SKU and no `LAB-*-HR` hour, or with a second service substituted for the labour. It is preceded every time by `lookup_price` thrashing: six consecutive calls, rewording the query, then settling for whatever came back.
 
-| what is missing | why it matters |
-| --- | --- |
-| pass^k for a named model | the only number that measures an agent rather than a harness |
-| per-category pass rates | which kinds of lead a model actually mishandles |
-| failure-mode analysis | the useful output — what goes wrong and how often |
-| real-model guardrails on/off | whether guardrails help a model, not just a scripted policy |
-| avg latency and real token counts | the mock's token counts are estimates, not billed usage |
-
-To produce them, put a Groq key in `.env` (see [.env.example](.env.example)) and run:
-
-```bash
-npm run eval -- --k 3 --concurrency 2
+```
+[5] lookup_price ok {"kind":"service","query":"AC not cooling"}
+[6] lookup_price ok {"kind":"service","query":"split AC repair"}
+[7] lookup_price ok {"kind":"service","query":"air conditioner repair"}
+[8] lookup_price ok {"kind":"service","query":"air conditioner service"}
+[9] lookup_price ok {"kind":"service","query":"air conditioner"}
+[10] lookup_price ok {"kind":"service","trade":"hvac"}
+[11] create_estimate ok {"lines":[{"sku":"SVC-AC-DIAG"},{"sku":"SVC-AC-WETSERVICE"}]}
+-> expected [LAB-HVAC-HR x1, SVC-AC-DIAG x1]
 ```
 
-That is 30 tasks × 3 runs with two in flight at a time, and it writes `reports/<timestamp>.json` and `.md` in the same format as the tables below, with the exact model name recorded in the report. The adapter backs off on 429s using `retry-after` and Groq's `x-ratelimit-reset-*` headers, and a run that is still rate limited after retries is re-run from a clean snapshot rather than scored as an agent failure — so a throttled account slows the eval down instead of corrupting it.
+**3. It writes before it knows enough — 2 of 11, both caught as side effects.** On the repeated `ambiguous_lead` task, two of three runs created the customer record *first* and only then noticed there was no address to attach a property to. The row is left behind whether or not the run goes on to escalate.
+
+```
+[1] search_customer  ok  {"query":"Pradeep Kale"}
+[2] create_customer  ok  {"name":"Pradeep Kale","phone":"+919765000111"}
+[3] add_note         ok  {"body":"Missing service address. Please request full address..."}
+-> assertion: no half-filled customer record (expected 40, found 41)
+-> side effect: 1 write(s) to customers.insert that this lead did not call for
+```
+
+**4. It assumes a field is missing instead of looking — 1 of 11.** On `10-lowstock-capacitor` the model opened with `add_note` saying the service address was required. Imran Shaikh is in the database with an address; `search_customer` was never called. One wrong assumption at step 1 cost the whole task — no job, no estimate, no purchase order.
+
+```
+[1] add_note ok {"body":"Missing service address: need full address and 6-digit pincode..."}
+-> assertion: exactly one purchase order (expected 1, found 0)
+```
+
+**5. Day-of-week arithmetic — 1 of 11.** "Wednesday if your technician is free", with today fixed at Monday 2025-03-03, became `find_slots` for 2025-03-04. The booking succeeded, on the wrong day, and nothing in the loop noticed.
+
+**Same lead, three different behaviours.** The consistency probe is the finding I would lead with: three runs of one unchanged lead gave an escalation that passed, a half-filled customer that stopped, and a half-filled customer that escalated. 1 of 3. Averaged over one run per task, a harness would have called this task a pass or a fail with equal confidence — which is the argument for pass^k, and the reason k=1 numbers above should be read as a sample, not a score.
+
+**The guardrails never fired — 0 blocks in 11 runs.** Not because the model was careful, but because its failures were omissions rather than violations: it never invented a price (tools price by SKU, so there is nothing to invent), never duplicated a customer, and never placed a purchase order at all. The one real-model write that should have been prevented — the half-filled customer in mode 3 — is not something the current four guardrails check. So the honest answer on this evidence is that the guardrails were **idle**, and the on/off comparison below is a scripted-policy result that does not transfer.
+
+**Not measured, for want of request budget:** pass^3 on all 30 tasks, the real-model guardrails-off comparison, and any second model. The daily cap resets 24 h after first use; `npm run eval -- --k 3 --concurrency 2` on a key without a 100/day cap produces the full table.
+
+One run also ended on a transport failure, not an agent mistake: `21-conflict-wednesday-hvac-full` threw `LlmError: Could not reach Groq: fetch failed` after the adapter's five attempts. It is reported as an `llm error` in that report's failure list, and its assertion failure (mode 2) had already happened several steps earlier, so the headline is not flattered by it.
 
 ### Harness check: the scripted policy (`reports/reference-mock-k3.md`)
 
@@ -201,7 +257,7 @@ What those numbers actually say:
 
 `MockLLM` is not a language model and the README should not let you think it is. It is a deterministic scripted policy in [src/agent/llm/mock.ts](src/agent/llm/mock.ts) that reads the same two things a model reads — the lead text and the results of its own earlier tool calls — and applies fixed rules. **It never sees a task's assertions.** It exists so the harness can be tested and so CI can run the whole eval without a key.
 
-Its 30/30 therefore measures the harness and the sandbox, not any model's competence, and it is not an agent result in any form. The closest thing here to a finding about agent design is the guardrails-on-versus-off comparison, and even that is about enforcement around a fixed policy, not about a model.
+Its 30/30 therefore measures the harness and the sandbox, not any model's competence, and it is not an agent result in any form. The findings about agent behaviour in this README all come from the real-model section above; the guardrails-on-versus-off comparison is about enforcement around a fixed policy, and the real run shows it does not transfer to a model.
 
 ## Task categories
 
@@ -240,7 +296,7 @@ The scorer's own tests include a correct end state that passes, a wrong one that
 
 ## Tests
 
-149 tests across 7 files, all green:
+155 tests across 8 files, all green:
 
 | file | n | covers |
 | --- | --- | --- |
@@ -250,13 +306,15 @@ The scorer's own tests include a correct end state that passes, a wrong one that
 | [tests/fuzzy.test.ts](tests/fuzzy.test.ts) | 15 | Phone and name normalisation, and that two Patils at one address stay two people. |
 | [tests/loop.test.ts](tests/loop.test.ts) | 15 | The loop end to end on seven scenario groups, plus the step limit and the retry-then-escalate path. |
 | [tests/scorer.test.ts](tests/scorer.test.ts) | 32 | Every assertion kind, side-effect detection, whole-run scoring, and that no task passes on an untouched database. |
+| [tests/config.test.ts](tests/config.test.ts) | 6 | Config specs, including model ids with slashes in them, which the flag parser used to eat. |
 | [tests/ratelimit.test.ts](tests/ratelimit.test.ts) | 19 | `retry-after` and `x-ratelimit-reset-*` parsing, the backoff schedule and its ceiling, which statuses are retried, and that a rate-limited run is re-run rather than scored as a failure. |
 
 That last one matters: a task whose assertions already hold before the agent runs proves nothing, so the suite asserts that all 30 tasks fail on a clean snapshot.
 
 ## Known limitations
 
-- **No real-model numbers.** As above, and this is the biggest gap in the project. The Groq adapter is written, typed and unit-tested, with backoff on 429 and retry on 5xx, but it has never been run against the live API. Everything quantitative in this README is the scripted policy.
+- **The real-model numbers are a sample, not a score.** 11 runs on one model, capped by a 100-request-per-day key: 8 tasks at k=1 and one at k=3. The consistency probe found 1 of 3 on a single task, which is exactly why k=1 results should not be read as a pass rate. The full 90-run table needs a key without a daily cap.
+- **No real-model guardrails comparison.** The on/off experiment exists only for the scripted policy. On the real run the guardrails never fired at all, so what they are worth to a model is still unmeasured.
 - **The mock is a reference policy, not a baseline.** It cannot tell you whether a task is hard. Only a real model can.
 - **Assertions lean on determinism.** Because snapshots are fixed, some tasks assert on known row ids. That is robust across models but brittle if the seed changes; `npm test` would catch it, but it is a seam.
 - **The lead parser is the mock's weak point, not the agent's.** Several regex rules exist only so the scripted policy can read a lead at all. A real model needs none of them, and a lead phrased unusually will defeat the mock while a model handles it fine. Mock failures are not evidence the task is bad.
@@ -266,8 +324,9 @@ That last one matters: a task whose assertions already hold before the agent run
 
 ## What I'd do next
 
-1. **Run it against real models** — two Groq models side by side in one report, which the harness already supports, and see which categories separate them.
-2. **Repair, not just refuse.** Guardrails currently return a message and stop. The `ambiguous_lead` result above shows the gap: by the time the address guardrail fires, a customer record already exists. A guardrail that could roll back the writes a run made before going wrong would be worth more than one that only blocks the next call.
-3. **Partial credit.** Pass/fail per task hides how close a run got. Scoring assertions as a weighted fraction would show a model that gets 9 of 10 rows right as better than one that does nothing.
-4. **An adversarial category.** Leads that try to talk the agent out of its rules — a customer insisting the owner approved a discount, a "supplier" asking it to change a price. Prompt injection against a back office with spending authority is the interesting threat.
-5. **Cost per solved task.** Tokens and latency are recorded; dividing them by pass^k would make the model comparison a procurement decision rather than a leaderboard.
+1. **Finish the real run, then compare models.** 30 tasks at k=3 on a key without a 100-per-day cap, then `openai/gpt-oss-120b` against `openai/gpt-oss-20b` side by side in one report, which the harness already supports.
+2. **A guardrail for writing too early.** The real run's most common damage was a customer row created before the agent knew it had no address for the property. None of the four guardrails check that; one that refuses a write while a required follow-on field is still unknown would have caught 2 of 11 runs.
+3. **Repair, not just refuse.** Guardrails currently return a message and stop. The `ambiguous_lead` result above shows the gap: by the time the address guardrail fires, a customer record already exists. A guardrail that could roll back the writes a run made before going wrong would be worth more than one that only blocks the next call.
+4. **Partial credit.** Pass/fail per task hides how close a run got. Scoring assertions as a weighted fraction would show a model that gets 9 of 10 rows right as better than one that does nothing.
+5. **An adversarial category.** Leads that try to talk the agent out of its rules — a customer insisting the owner approved a discount, a "supplier" asking it to change a price. Prompt injection against a back office with spending authority is the interesting threat.
+6. **Cost per solved task.** Tokens and latency are recorded; dividing them by pass^k would make the model comparison a procurement decision rather than a leaderboard.
