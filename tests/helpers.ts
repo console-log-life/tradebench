@@ -22,3 +22,52 @@ export function count(db: Db, table: string, where = '', ...args: unknown[]): nu
   const sql = `SELECT COUNT(*) AS n FROM ${table} ${where ? `WHERE ${where}` : ''}`;
   return (db.prepare(sql).get(...args) as { n: number }).n;
 }
+
+import type { Server } from 'node:http';
+import { FieldDeskClient } from '../src/agent/client.js';
+import { newRunState, type ToolContext } from '../src/agent/tools.js';
+import { DEFAULT_GUARDRAILS, type Guardrail } from '../src/agent/guardrails.js';
+
+export type TestRig = {
+  db: Db;
+  app: Express & { faults: FaultRegistry };
+  server: Server;
+  baseUrl: string;
+  client: FieldDeskClient;
+  ctx: ToolContext;
+  close(): Promise<void>;
+};
+
+/** A real HTTP server on an ephemeral port, because the tools speak HTTP, not function calls. */
+export async function startRig(opts: { guardrails?: Guardrail[]; taskId?: string; timeoutMs?: number } = {}): Promise<TestRig> {
+  const { db, app } = freshServer();
+  const server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const client = new FieldDeskClient({
+    baseUrl,
+    taskId: opts.taskId ?? 'test-task',
+    actor: 'agent:test',
+    timeoutMs: opts.timeoutMs ?? 2000,
+  });
+  const ctx: ToolContext = {
+    client,
+    state: newRunState(),
+    guardrails: opts.guardrails ?? DEFAULT_GUARDRAILS,
+  };
+  return {
+    db,
+    app,
+    server,
+    baseUrl,
+    client,
+    ctx,
+    close: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      db.close();
+    },
+  };
+}
