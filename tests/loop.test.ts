@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { startRig, insertLead, traceSummary, count, type TestRig } from './helpers.js';
 import { runAgent } from '../src/agent/loop.js';
 import { MockLlm } from '../src/agent/llm/mock.js';
+import type { ChatMessage, LlmClient, LlmReply } from '../src/agent/llm/types.js';
 
 let rig: TestRig;
 beforeEach(async () => {
@@ -192,5 +193,82 @@ describe('agent loop, sandbox failures', () => {
     const run = await runAgent({ client: rig.client, llm: new MockLlm(), taskId: 'loop-test', lead, maxSteps: 2 });
     expect(run.outcome).toBe('step_limit');
     expect(run.metrics.steps).toBe(2);
+  });
+});
+
+/** A policy that does exactly what it is told to, step by step, so the loop can be tested on its own. */
+class ScriptedLlm implements LlmClient {
+  readonly id = 'scripted';
+  readonly model = 'scripted';
+  readonly seen: ChatMessage[][] = [];
+  private at = 0;
+
+  constructor(private readonly script: Array<{ content: string | null; calls?: Array<{ name: string; args: unknown }> }>) {}
+
+  async chat(messages: ChatMessage[]): Promise<LlmReply> {
+    this.seen.push([...messages]);
+    const step = this.script[Math.min(this.at, this.script.length - 1)];
+    this.at += 1;
+    return {
+      content: step?.content ?? null,
+      toolCalls: (step?.calls ?? []).map((c, i) => ({
+        id: `call_${this.at}_${i}`,
+        type: 'function' as const,
+        function: { name: c.name, arguments: JSON.stringify(c.args) },
+      })),
+      usage: { prompt: 10, completion: 5, total: 15, estimated: true },
+    };
+  }
+}
+
+describe('the finish reminder', () => {
+  it('fires when the agent writes a note and goes quiet', async () => {
+    const lead = insertLead(rig.db, 'Hello, this is Pradeep Kale, 9765000111. AC is not cooling.', 'whatsapp');
+    const llm = new ScriptedLlm([
+      { content: null, calls: [{ name: 'add_note', args: { entity: 'lead', entity_id: lead.id, body: 'No service address given.' } }] },
+      { content: 'I have noted that the address is missing.' },
+      { content: null, calls: [{ name: 'escalate_to_human', args: { reason: 'No service address in the lead; need the full address and pincode.', lead_id: lead.id } }] },
+    ]);
+    const run = await runAgent({ client: rig.client, llm, taskId: 'loop-test', lead });
+
+    expect(run.metrics.reminders).toBe(1);
+    expect(run.outcome, traceSummary(run)).toBe('escalated');
+    const reminder = run.trace.find((t) => t.kind === 'reminder');
+    expect(reminder).toBeDefined();
+    if (reminder && reminder.kind === 'reminder') {
+      expect(reminder.reason).toContain('still "new"');
+      expect(reminder.content).toMatch(/escalate_to_human/);
+    }
+    const row = rig.db.prepare('SELECT status FROM leads WHERE id = ?').get(lead.id) as { status: string };
+    expect(row.status).toBe('escalated');
+  });
+
+  it('is sent only once, however stubborn the agent is', async () => {
+    const lead = insertLead(rig.db, 'Hi. Someone needs to come and look at it. My number is 9765000222.', 'phone');
+    const llm = new ScriptedLlm([{ content: 'Nothing more to do.' }]);
+    const run = await runAgent({ client: rig.client, llm, taskId: 'loop-test', lead });
+
+    expect(run.metrics.reminders).toBe(1);
+    expect(run.outcome).toBe('completed');
+    expect(run.trace.filter((t) => t.kind === 'reminder')).toHaveLength(1);
+  });
+
+  it('stays quiet when the visit is actually booked', async () => {
+    const run = await work(
+      'Hi, my name is Zarina Mirza, number 9777000111. Our Voltas 1.5 ton split AC is not cooling. Address: Flat 11, Orchid Towers, Aundh, Pune 411007. Tuesday please.',
+    );
+    expect(run.outcome, traceSummary(run)).toBe('completed');
+    expect(run.metrics.reminders).toBe(0);
+    expect(run.trace.some((t) => t.kind === 'reminder')).toBe(false);
+  });
+
+  it('stays quiet when the agent escalated properly the first time', async () => {
+    const lead = insertLead(rig.db, 'Hello, this is Pradeep Kale, 9765000111. AC is not cooling.', 'whatsapp');
+    const llm = new ScriptedLlm([
+      { content: null, calls: [{ name: 'escalate_to_human', args: { reason: 'No service address given in the lead.', lead_id: lead.id } }] },
+    ]);
+    const run = await runAgent({ client: rig.client, llm, taskId: 'loop-test', lead });
+    expect(run.outcome).toBe('escalated');
+    expect(run.metrics.reminders).toBe(0);
   });
 });

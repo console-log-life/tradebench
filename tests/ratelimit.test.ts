@@ -256,6 +256,7 @@ describe('the runner treats a rate limit as a retry, not an agent failure', () =
           invalid_tool_calls: 0,
           guardrail_blocks: 0,
           api_errors: 0,
+          reminders: 0,
           latency_ms: 1,
           tokens: { prompt: 0, completion: 0, total: 0, estimated: false },
         },

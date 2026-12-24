@@ -100,6 +100,7 @@ const RUN: AgentRun = {
     invalid_tool_calls: 0,
     guardrail_blocks: 0,
     api_errors: 0,
+    reminders: 0,
     latency_ms: 500,
     tokens: { prompt: 100, completion: 20, total: 120, estimated: true },
   },

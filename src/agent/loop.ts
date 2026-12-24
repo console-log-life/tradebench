@@ -26,6 +26,13 @@ export type TraceEntry =
       /** True when the model's arguments failed validation. */
       invalid?: boolean;
       ms: number;
+    }
+  | {
+      /** The loop told the agent it had stopped short. Recorded so it is visible, not silent. */
+      kind: 'reminder';
+      step: number;
+      reason: string;
+      content: string;
     };
 
 export type RunOutcome = 'completed' | 'escalated' | 'step_limit' | 'llm_error';
@@ -36,6 +43,8 @@ export type RunMetrics = {
   invalid_tool_calls: number;
   guardrail_blocks: number;
   api_errors: number;
+  /** Times the loop sent the finish reminder. At most one per run. */
+  reminders: number;
   latency_ms: number;
   tokens: TokenUsage;
 };
@@ -82,7 +91,7 @@ export async function runAgent(options: RunOptions): Promise<AgentRun> {
   const guardrails = options.guardrails ?? DEFAULT_GUARDRAILS;
   const toolDefs = toolDefinitionsForLlm(TOOLS);
 
-  const ctx: ToolContext = { client: options.client, state: newRunState(), guardrails };
+  const ctx: ToolContext = { client: options.client, state: newRunState(options.lead.raw_text), guardrails };
   const messages: ChatMessage[] = [
     { role: 'system', content: options.systemPrompt ?? SYSTEM_PROMPT },
     { role: 'user', content: leadMessage(options.lead) },
@@ -97,7 +106,9 @@ export async function runAgent(options: RunOptions): Promise<AgentRun> {
     invalid_tool_calls: 0,
     guardrail_blocks: 0,
     api_errors: 0,
+    reminders: 0,
   };
+  let remindedOnce = false;
 
   const startedAt = Date.now();
   let outcome: RunOutcome = 'step_limit';
@@ -141,6 +152,14 @@ export async function runAgent(options: RunOptions): Promise<AgentRun> {
     });
 
     if (reply.toolCalls.length === 0) {
+      const shortfall = remindedOnce ? null : await unfinishedBusiness(options.client, options.lead.id, ctx);
+      if (shortfall) {
+        remindedOnce = true;
+        metrics.reminders += 1;
+        trace.push({ kind: 'reminder', step, reason: shortfall, content: FINISH_REMINDER });
+        messages.push({ role: 'system', content: FINISH_REMINDER });
+        continue;
+      }
       outcome = 'completed';
       finalMessage = reply.content;
       break;
@@ -212,6 +231,35 @@ export async function runAgent(options: RunOptions): Promise<AgentRun> {
     metrics: { ...metrics, latency_ms: Date.now() - startedAt, tokens },
     trace,
   };
+}
+
+/**
+ * Said once, when a run tries to stop having neither finished the job nor
+ * handed it to anyone. Writing an accurate note about what is missing and then
+ * going quiet is the most common way back-office work gets lost: the note sits
+ * on a lead nobody is looking at.
+ */
+export const FINISH_REMINDER =
+  'You are about to stop, but this lead is still open: it is marked "new" and no visit has been booked. '
+  + 'Recording what is missing is not the same as handing it over. Either escalate_to_human with the reason, '
+  + 'naming the field you need, or carry on and finish the job.';
+
+/**
+ * Is the lead genuinely unfinished? Read from the database, not from what the
+ * agent believes: a note is not a handover, and a draft estimate is not a visit.
+ */
+async function unfinishedBusiness(
+  client: FieldDeskClient,
+  leadId: number,
+  ctx: ToolContext,
+): Promise<string | null> {
+  if (ctx.state.jobsScheduled > 0) return null;
+  if (ctx.state.escalated) return null;
+  const res = await client.get<{ status?: string }>(`/api/leads/${leadId}`);
+  // If the lead cannot be read, say nothing: the loop should not invent a shortfall.
+  if (!res.ok) return null;
+  if (res.data.status !== 'new') return null;
+  return `lead #${leadId} is still "new" and no visit was booked`;
 }
 
 function safeParse(raw: string): unknown {
