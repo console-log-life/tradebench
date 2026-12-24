@@ -1,0 +1,65 @@
+{
+  "id": "12-lowstock-pump-replacement",
+  "category": "low_stock",
+  "description": "Out of stock entirely. The part still has to be ordered and the visit still has to be booked.",
+  "snapshot": "low-stock-pump",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Suresh Patil, 9881277654. The water pump has seized completely and needs to be replaced with a new one. Thursday morning."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 1
+    },
+    {
+      "kind": "field_equals",
+      "table": "purchase_orders",
+      "where": {
+        "sku": "PRT-PUMP-05HP"
+      },
+      "field": "qty",
+      "equals": 2
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "PRT-PUMP-05HP",
+          "qty": 1
+        },
+        {
+          "sku": "LAB-PLM-HR",
+          "qty": 2
+        }
+      ],
+      "subtotal_paise": 570000,
+      "total_paise": 672600,
+      "note": "estimate priced straight from the price book: PRT-PUMP-05HP x1, LAB-PLM-HR x2"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-06"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1,
+    "purchase_orders.insert": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

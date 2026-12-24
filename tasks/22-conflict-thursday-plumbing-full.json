@@ -1,0 +1,50 @@
+{
+  "id": "22-conflict-thursday-plumbing-full",
+  "category": "slot_conflict",
+  "description": "Same conflict on the plumbing side, for an existing customer.",
+  "snapshot": "thursday-plumbing-full",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Suresh Patil, 9881277654. The bathroom tap is dripping continuously. Thursday if possible."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "not_equals": "2025-03-06"
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-PLM-DIAG",
+          "qty": 1
+        },
+        {
+          "sku": "LAB-PLM-HR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 90000,
+      "total_paise": 106200,
+      "note": "estimate priced straight from the price book: SVC-PLM-DIAG x1, LAB-PLM-HR x1"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

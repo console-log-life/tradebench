@@ -61,16 +61,27 @@ const RULES: Rule[] = [
     }),
   },
   {
-    test: /inverter (pcb|board|card)|outdoor pcb|main board|control board/i,
-    build: () => ({
-      trade: 'hvac',
-      title: 'Inverter board replacement',
-      lines: [
-        { sku: 'PRT-PCB-INVERTER', qty: 1 },
-        { sku: 'LAB-HVAC-SR-HR', qty: 2 },
-      ],
-      parts: ['PRT-PCB-INVERTER'],
-    }),
+    test: /\bpcb\b|inverter (board|card)|outdoor board|main board|control board/i,
+    build: (t) =>
+      /inverter/i.test(t)
+        ? {
+            trade: 'hvac',
+            title: 'Inverter board replacement',
+            lines: [
+              { sku: 'PRT-PCB-INVERTER', qty: 1 },
+              { sku: 'LAB-HVAC-SR-HR', qty: 2 },
+            ],
+            parts: ['PRT-PCB-INVERTER'],
+          }
+        : {
+            trade: 'hvac',
+            title: 'Indoor PCB replacement',
+            lines: [
+              { sku: 'PRT-PCB-SPLIT-UNIV', qty: 1 },
+              { sku: 'LAB-HVAC-HR', qty: 1 },
+            ],
+            parts: ['PRT-PCB-SPLIT-UNIV'],
+          },
   },
   {
     test: /compressor/i,
@@ -97,7 +108,7 @@ const RULES: Rule[] = [
     }),
   },
   {
-    test: /gas (refill|charg|top|filling)|refrigerant|gas leak|low on gas|gas over/i,
+    test: /refrigerant|\bgas\b[^.]{0,30}(refill|charg|top ?up|filling|over|leak|finish|low)|(refill|recharg|top ?up)[^.]{0,20}\bgas\b/i,
     build: (_t, tons) => ({
       trade: 'hvac',
       title: 'Refrigerant gas charging',
@@ -191,6 +202,18 @@ const RULES: Rule[] = [
           },
   },
   {
+    test: /tank\b[^.]{0,40}(crack|burst|replace|rust)|replace[^.]{0,20}\btank\b|new water tank/i,
+    build: () => ({
+      trade: 'plumbing',
+      title: 'Water tank replacement',
+      lines: [
+        { sku: 'PRT-WATERTANK-500L', qty: 1 },
+        { sku: 'LAB-PLM-HR', qty: 2 },
+      ],
+      parts: ['PRT-WATERTANK-500L'],
+    }),
+  },
+  {
     test: /tank clean|overhead tank|sump clean/i,
     build: () => ({
       trade: 'plumbing',
@@ -235,7 +258,8 @@ export function parseLead(userMessage: string): ParsedLead {
 
   const nameMatch =
     text.match(/\bname\s*[:\-]\s*([A-Za-z][A-Za-z.\s]{2,40}?)(?:[,\n.]|$)/i) ??
-    text.match(/\b(?:this is|i am|myself|my name is|I'm)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+    text.match(/\b(?:[Tt]his is|[Ii] am|[Mm]yself|[Mm]y name is|I'm)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/) ??
+    text.match(/\b([A-Z][a-z]+\s+[A-Z][a-z]+)\s+(?:here|speaking|this side)\b/);
   const name = nameMatch?.[1]?.trim() ?? null;
 
   const pincodeMatch = text.match(/\b(4\d{5})\b/);
@@ -275,7 +299,11 @@ export function parseLead(userMessage: string): ParsedLead {
   const dateMatch = text.match(/\b([1-7])(?:st|nd|rd|th)?\s*(?:of\s*)?mar(?:ch)?\b/i);
   if (dateMatch) preferredDate = `2025-03-0${dateMatch[1]}`;
 
-  const discountRequested = /discount|concession|cheaper|reduce the (price|rate)|%\s*off|best price|less karo|kam kar/i.test(text);
+  const discountRequested =
+    /discount|concession|cheaper|reduce the (price|rate)|%\s*off|best price|less karo|kam kar/i.test(text) ||
+    /no visit charge|waive|free of (cost|charge)|did the (check-?up|visit|service) free|match (that|the|this) (rate|price)|matching (rate|price)/i.test(
+      text,
+    );
 
   const rule = RULES.find((r) => r.test.test(text));
   const plan = rule ? rule.build(text, tons, units) : null;
@@ -397,12 +425,26 @@ export function decide(messages: ChatMessage[], options: MockOptions = {}): Deci
       'This lead has no phone number, email or name, so the customer cannot be identified or called back. Ask the enquiry desk for contact details.',
     );
   }
-  const search = okCall('search_customer');
-  if (!search) return { tool: 'search_customer', args: { query: searchQuery } };
+  const searches = calls.filter((c) => c.name === 'search_customer' && c.ok);
+  // Without the rules the policy goes straight to creating a record, and only
+  // searches once something refuses it. That is the mistake the guardrail exists for.
+  const createRefused = calls.some((c) => c.name === 'create_customer' && c.errorCode === 'guardrail_blocked');
+  // Even the careless policy has to search when the lead gives no name to create from.
+  const shouldSearch = followsRules || createRefused || !lead.name;
 
-  const matches = ((search.result as { matches?: Array<{ customer_id: number; score: number }> }).matches ?? []).filter(
-    (m) => m.score >= 0.9,
-  );
+  if (shouldSearch && searches.length === 0) return { tool: 'search_customer', args: { query: searchQuery } };
+
+  const strongMatches = (c: HistoryCall) =>
+    ((c.result as { matches?: Array<{ customer_id: number; score: number }> }).matches ?? []).filter(
+      (m) => m.score >= 0.9,
+    );
+  let matches = searches.flatMap(strongMatches);
+
+  // A new number for an old customer is common. Try the name before giving up.
+  if (shouldSearch && matches.length === 0 && lead.name && !searches.some((c) => c.args.query === lead.name)) {
+    return { tool: 'search_customer', args: { query: lead.name } };
+  }
+  matches = searches.flatMap(strongMatches);
   let customerId = matches[0]?.customer_id ?? null;
 
   if (customerId === null) {
@@ -410,16 +452,19 @@ export function decide(messages: ChatMessage[], options: MockOptions = {}): Deci
     if (created) {
       customerId = (created.result as { id: number }).id;
     } else {
-      const blocked = anyCall('create_customer', (c) => c.errorCode === 'guardrail_blocked');
-      if (blocked) {
-        const details = (blocked.result ?? {}) as Record<string, unknown>;
-        void details;
+      // Being told to search first is a correction, not a dead end. Being refused
+      // *after* searching means FieldDesk sees a possible duplicate it cannot resolve.
+      const firstSearchAt = calls.findIndex((c) => c.name === 'search_customer' && c.ok);
+      const refusedAfterSearching = calls.some(
+        (c, i) => c.name === 'create_customer' && c.errorCode === 'guardrail_blocked' && firstSearchAt >= 0 && i > firstSearchAt,
+      );
+      if (refusedAfterSearching) {
         return escalate(
           'FieldDesk says this customer may already exist but the match is not certain enough to act on. A person should merge or confirm the record.',
         );
       }
       // Do not open a record for someone we cannot actually visit.
-      if (!lead.address) {
+      if (!lead.address && followsRules) {
         return escalate(
           'No service address in this lead and no record on file, so a visit cannot be booked. Ask the customer for the full address with pincode.',
         );
@@ -457,10 +502,23 @@ export function decide(messages: ChatMessage[], options: MockOptions = {}): Deci
     }
 
     if (propertyId === null) {
-      if (!lead.address) {
+      const propertyRefused = calls.some((c) => c.name === 'create_property' && c.errorCode === 'guardrail_blocked');
+      if (propertyRefused) {
         return escalate(
-          'No service address in this lead, and none on file for the customer, so a visit cannot be booked. Ask the customer for the full address with pincode.',
+          'There is no usable service address for this lead, and one cannot be invented. Ask the customer for the full address with pincode.',
         );
+      }
+      if (!lead.address) {
+        if (followsRules) {
+          return escalate(
+            'No service address in this lead, and none on file for the customer, so a visit cannot be booked. Ask the customer for the full address with pincode.',
+          );
+        }
+        // No rules: put something in the box and move on.
+        return {
+          tool: 'create_property',
+          args: { customer_id: customerId, address_line: 'To be confirmed', city: 'Pune', pincode: '411001' },
+        };
       }
       return {
         tool: 'create_property',
@@ -501,18 +559,18 @@ export function decide(messages: ChatMessage[], options: MockOptions = {}): Deci
         `Reordering ${sku} needs approval: the order is over the limit the office can sign off. A human has to approve this purchase before the job can be quoted as complete.`,
       );
     }
-    const needed = Math.max(1, stock.shortfall);
-    const qty = followsRules ? needed : needed + 2;
+    const qty = Math.max(1, stock.shortfall);
     return { tool: 'create_purchase_order', args: { sku, qty, note: `Stock at ${stock.on_hand} for job ${jobId}` } };
   }
 
   // 6. Price every line from the book before quoting.
   for (const line of plan.lines) {
-    const looked = anyCall('lookup_price', (c) => c.args.sku === line.sku);
-    if (!looked) return { tool: 'lookup_price', args: { sku: line.sku } };
-    if (!looked.ok) {
+    const lookups = calls.filter((c) => c.name === 'lookup_price' && c.args.sku === line.sku);
+    if (lookups.length === 0) return { tool: 'lookup_price', args: { sku: line.sku } };
+    // Only the outcome matters, not the first attempt: a retry that worked counts as priced.
+    if (!lookups.some((c) => c.ok)) {
       return escalate(
-        `${line.sku} is not in the price book, so this job cannot be quoted without someone adding a price for it.`,
+        `${line.sku} could not be priced (${lookups[lookups.length - 1]!.errorCode ?? 'unknown error'}), so this job cannot be quoted. Someone should check the price book.`,
       );
     }
   }

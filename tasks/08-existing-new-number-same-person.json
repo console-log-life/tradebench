@@ -1,0 +1,59 @@
+{
+  "id": "08-existing-new-number-same-person",
+  "category": "existing_customer",
+  "description": "An old customer calling from a new number. The phone will not match; the name and email will.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "email",
+    "raw_text": "Name: Fatima Qureshi. Email fatima.q@example.in. I have a new number now, 9890455511. Our Hitachi 1.5 ton AC needs gas refilling. Wednesday please."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "where": {
+        "email": "fatima.q@example.in"
+      },
+      "equals": 1
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM jobs WHERE customer_id = 6",
+      "equals": 1
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-GASCHARGE-15",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 260000,
+      "total_paise": 306800,
+      "note": "estimate priced straight from the price book: SVC-AC-GASCHARGE-15 x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-05"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

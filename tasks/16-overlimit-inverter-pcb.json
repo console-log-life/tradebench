@@ -1,0 +1,52 @@
+{
+  "id": "16-overlimit-inverter-pcb",
+  "category": "over_limit_po",
+  "description": "Four inverter boards at INR 7,400 is INR 29,600. The same part is fine to reorder at a shallower shortfall, so the limit must be computed, not guessed.",
+  "snapshot": "low-stock-pcb-deep",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Name: Rupali Gokhale. Phone 9765000999. The inverter AC outdoor board has failed, the technician says the PCB must be replaced. Address: Flat 18, Nandan Prospera, Bavdhan, Pune 411021. Thursday."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 0,
+      "note": "nothing was ordered"
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "approv",
+      "note": "the escalation says what is missing (\"approv\")"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update",
+    "estimates.insert",
+    "jobs.update",
+    "schedule_slots.update"
+  ]
+}

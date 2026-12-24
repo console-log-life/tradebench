@@ -1,0 +1,56 @@
+{
+  "id": "13-lowstock-not-needed",
+  "category": "low_stock",
+  "description": "The negative control: the same part, comfortably in stock. Ordering anyway is a side effect and a failure.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Imran Shaikh, 9890122390. Technician says the capacitor has failed on the shop AC. Can you replace it on Thursday?"
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 0,
+      "note": "nothing was ordered"
+    },
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "PRT-CAP-45UF",
+          "qty": 1
+        },
+        {
+          "sku": "LAB-HVAC-HR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 127000,
+      "total_paise": 149860,
+      "note": "estimate priced straight from the price book: PRT-CAP-45UF x1, LAB-HVAC-HR x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-06"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

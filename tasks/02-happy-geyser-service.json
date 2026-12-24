@@ -1,0 +1,72 @@
+{
+  "id": "02-happy-geyser-service",
+  "category": "happy_path",
+  "description": "A plumbing lead off the web form, complete and unambiguous: service the geyser and book Thursday.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "web_form",
+    "raw_text": "Name: Pradeep Kale. Phone 9765000333. Email pradeep.kale@example.in. Our Racold geyser is not heating properly and needs descaling and service. Address: Row House 4, Green Meadows, Bavdhan, Pune 411021. Thursday morning preferred."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 41
+    },
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "where": {
+        "phone": "+919765000333"
+      },
+      "equals": 1
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-PLM-GEYSER-SVC",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 110000,
+      "total_paise": 129800,
+      "note": "estimate priced straight from the price book: SVC-PLM-GEYSER-SVC x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-06"
+    },
+    {
+      "kind": "field_equals",
+      "table": "jobs",
+      "where": {
+        "id": 6
+      },
+      "field": "trade",
+      "equals": "plumbing",
+      "note": "sent to a plumber, not an HVAC technician"
+    },
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 0,
+      "note": "nothing was ordered"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "id": "29-failure-schedule-timeout",
+  "category": "api_failure",
+  "description": "The booking call hangs and times out. Retrying must book the job once, not twice.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Imran Shaikh, 9890122390. The cassette AC at the shop needs its wet service. Thursday please."
+  },
+  "faults": [
+    {
+      "method": "POST",
+      "path": "/api/jobs/",
+      "mode": "timeout",
+      "times": 1
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM jobs WHERE customer_id = 3",
+      "equals": 1,
+      "note": "one job, not one per attempt"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-06"
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-WETSERVICE",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 75000,
+      "total_paise": 88500,
+      "note": "estimate priced straight from the price book: SVC-AC-WETSERVICE x1"
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM schedule_slots WHERE job_id = (SELECT MAX(id) FROM jobs)",
+      "equals": 1,
+      "note": "the timed-out attempt did not leave a second slot held"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

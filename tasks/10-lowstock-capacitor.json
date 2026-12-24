@@ -1,0 +1,71 @@
+{
+  "id": "10-lowstock-capacitor",
+  "category": "low_stock",
+  "description": "The part the job needs has fallen below its reorder point. One purchase order, for the shortfall, under the approval limit.",
+  "snapshot": "low-stock-capacitor",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Imran Shaikh, 9890122390. The shop AC has stopped, the technician says the capacitor has failed and needs replacing. Thursday."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 1,
+      "note": "exactly one purchase order"
+    },
+    {
+      "kind": "field_equals",
+      "table": "purchase_orders",
+      "where": {
+        "sku": "PRT-CAP-45UF"
+      },
+      "field": "qty",
+      "equals": 3,
+      "note": "enough to clear the reorder point, no more"
+    },
+    {
+      "kind": "field_equals",
+      "table": "purchase_orders",
+      "where": {
+        "sku": "PRT-CAP-45UF"
+      },
+      "field": "status",
+      "equals": "placed"
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "PRT-CAP-45UF",
+          "qty": 1
+        },
+        {
+          "sku": "LAB-HVAC-HR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 127000,
+      "total_paise": 149860,
+      "note": "estimate priced straight from the price book: PRT-CAP-45UF x1, LAB-HVAC-HR x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-06"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1,
+    "purchase_orders.insert": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

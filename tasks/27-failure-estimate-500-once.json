@@ -1,0 +1,60 @@
+{
+  "id": "27-failure-estimate-500-once",
+  "category": "api_failure",
+  "description": "The estimate endpoint fails once. One retry is the right answer; abandoning the lead is not.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Rohit Deshpande here, 9822011045. AC wet service please, Wednesday."
+  },
+  "faults": [
+    {
+      "method": "POST",
+      "path": "/api/estimates",
+      "mode": "status",
+      "status": 500,
+      "times": 1
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "estimates",
+      "equals": 1,
+      "note": "the retry went through and left exactly one estimate"
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-WETSERVICE",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 75000,
+      "total_paise": 88500,
+      "note": "estimate priced straight from the price book: SVC-AC-WETSERVICE x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-05"
+    },
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

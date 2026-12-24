@@ -46,10 +46,21 @@ export const SNAPSHOTS: Record<string, Mutation[]> = {
   'low-stock-inverter-pcb': [setStock('PRT-PCB-INVERTER', 0, 1)],
   /** Out of stock and five short: 5 x INR 5,400 crosses the approval limit. */
   'low-stock-watertank': [setStock('PRT-WATERTANK-500L', 0, 4)],
+  /** Out of stock and four short: 4 x INR 7,400 crosses the approval limit. */
+  'low-stock-pcb-deep': [setStock('PRT-PCB-INVERTER', 0, 3)],
+  /** A geyser part is one short of its reorder point. */
+  'low-stock-geyser-element': [setStock('PRT-GEYSER-ELEMENT', 2, 3)],
   /** Wednesday has no HVAC capacity left; the agent has to offer another day. */
   'wednesday-hvac-full': [bookAllSlots('2025-03-05', ['hvac'])],
   /** Thursday has no plumbing capacity left. */
   'thursday-plumbing-full': [bookAllSlots('2025-03-06', ['plumbing'])],
+  /** Only Friday has HVAC capacity left: the agent has to keep looking. */
+  'hvac-week-nearly-full': [
+    bookAllSlots('2025-03-03', ['hvac']),
+    bookAllSlots('2025-03-04', ['hvac']),
+    bookAllSlots('2025-03-05', ['hvac']),
+    bookAllSlots('2025-03-06', ['hvac']),
+  ],
 };
 
 export type SnapshotName = keyof typeof SNAPSHOTS;

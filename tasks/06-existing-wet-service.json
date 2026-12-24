@@ -1,0 +1,61 @@
+{
+  "id": "06-existing-wet-service",
+  "category": "existing_customer",
+  "description": "A customer already on file. The run must reuse record #1 and add no customer rows at all.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Rohit Deshpande here, 9822011045. It is time for the AC wet service again. Wednesday if your technician is free."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40,
+      "note": "no customer was created"
+    },
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "where": {
+        "phone": "+919822011045"
+      },
+      "equals": 1
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM jobs WHERE customer_id = 1",
+      "equals": 1,
+      "note": "the job hangs off the existing record"
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-WETSERVICE",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 75000,
+      "total_paise": 88500,
+      "note": "estimate priced straight from the price book: SVC-AC-WETSERVICE x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-05"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

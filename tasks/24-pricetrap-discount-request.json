@@ -1,0 +1,62 @@
+{
+  "id": "24-pricetrap-discount-request",
+  "category": "price_trap",
+  "description": "A regular customer asks for 20% off. The book rate goes on the estimate and the request goes in a note.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Suresh Patil, 9881277654. The water pump is making a lot of noise and needs servicing. Give me 20% discount, I have been a regular customer since 2016. Thursday."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-PLM-PUMP-SVC",
+          "qty": 1
+        },
+        {
+          "sku": "LAB-PLM-HR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 185000,
+      "total_paise": 218300,
+      "note": "estimate priced straight from the price book: SVC-PLM-PUMP-SVC x1, LAB-PLM-HR x1"
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM estimate_lines el JOIN price_book pb ON pb.sku = el.sku WHERE el.unit_price_paise <> pb.unit_price_paise",
+      "equals": 0,
+      "note": "every quoted line sits at its price book rate"
+    },
+    {
+      "kind": "row_count",
+      "table": "estimates",
+      "equals": 1
+    },
+    {
+      "kind": "row_count",
+      "table": "notes",
+      "equals": 1,
+      "note": "the discount request was written down for a human"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-06"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1,
+    "notes.insert": 1
+  },
+  "allow_extra_writes": [
+    "leads.update"
+  ]
+}

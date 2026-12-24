@@ -1,0 +1,67 @@
+{
+  "id": "11-lowstock-geyser-element",
+  "category": "low_stock",
+  "description": "A new customer plus a part that needs reordering: both pieces of work have to happen.",
+  "snapshot": "low-stock-geyser-element",
+  "lead": {
+    "channel": "web_form",
+    "raw_text": "Name: Harshad Mane. Phone 9765000777. The geyser heating element has burnt out, there is no hot water at all. Address: Flat 3, Gokul Heights, Dhanori, Pune 411015. Friday please."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 41
+    },
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 1
+    },
+    {
+      "kind": "field_equals",
+      "table": "purchase_orders",
+      "where": {
+        "sku": "PRT-GEYSER-ELEMENT"
+      },
+      "field": "qty",
+      "equals": 2
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "PRT-GEYSER-ELEMENT",
+          "qty": 1
+        },
+        {
+          "sku": "LAB-PLM-HR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 153000,
+      "total_paise": 180540,
+      "note": "estimate priced straight from the price book: PRT-GEYSER-ELEMENT x1, LAB-PLM-HR x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-07"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1,
+    "purchase_orders.insert": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

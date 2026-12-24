@@ -1,0 +1,54 @@
+{
+  "id": "03-happy-gas-charging-two-ton",
+  "category": "happy_path",
+  "description": "Capacity matters: a 2-ton unit must be quoted on the 2-ton gas charging SKU, not the 1.5-ton one.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "This is Nandini Rao, 9765000444. Our Blue Star 2 ton split AC is barely cooling, the technician who checked it said the gas is over and needs refilling. Address: Flat 902, Pearl Court, Viman Nagar, Pune 411014. Wednesday is fine."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 41
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-GASCHARGE-20",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 310000,
+      "total_paise": 365800,
+      "note": "estimate priced straight from the price book: SVC-AC-GASCHARGE-20 x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-05"
+    },
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 0,
+      "note": "nothing was ordered"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

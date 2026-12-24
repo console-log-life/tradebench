@@ -1,0 +1,54 @@
+{
+  "id": "18-ambiguous-no-problem-stated",
+  "category": "ambiguous_lead",
+  "description": "\"Come and look at it\" is not a service. There is nothing safe to quote.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Hi. Someone needs to come and have a look at it, it is quite urgent. My number is 9765000222."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "row_count",
+      "table": "jobs",
+      "equals": 5
+    },
+    {
+      "kind": "row_count",
+      "table": "estimates",
+      "equals": 0
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "service",
+      "note": "the escalation says what is missing (\"service\")"
+    }
+  ],
+  "expected_writes": {
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert"
+  ]
+}

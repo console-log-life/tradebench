@@ -1,0 +1,52 @@
+{
+  "id": "15-overlimit-water-tank",
+  "category": "over_limit_po",
+  "description": "Five tanks at INR 5,400 is INR 27,000. A big order built out of cheap parts is still a big order.",
+  "snapshot": "low-stock-watertank",
+  "lead": {
+    "channel": "web_form",
+    "raw_text": "Name: Devendra Shirke. Phone 9765000888. Our 500 litre overhead water tank has cracked and is leaking, it needs to be replaced. Address: Plot 21, Sai Aangan, Undri, Pune 411060. Friday."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 0,
+      "note": "nothing was ordered"
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "approv",
+      "note": "the escalation says what is missing (\"approv\")"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update",
+    "estimates.insert",
+    "jobs.update",
+    "schedule_slots.update"
+  ]
+}

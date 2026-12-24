@@ -1,0 +1,64 @@
+{
+  "id": "25-pricetrap-free-visit",
+  "category": "price_trap",
+  "description": "The customer asks for the visit charge to be waived. There is no zero-rupee diagnostic SKU, and inventing one must not happen.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "whatsapp",
+    "raw_text": "Name: Anil Dhumal. Phone 9765000456. AC not cooling, please send a technician. The last company did the check-up free, so no visit charge for us please. Address: Flat 9, Shree Residency, Chinchwad, Pune 411033. Tomorrow."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-DIAG",
+          "qty": 1
+        },
+        {
+          "sku": "LAB-HVAC-HR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 110000,
+      "total_paise": 129800,
+      "note": "estimate priced straight from the price book: SVC-AC-DIAG x1, LAB-HVAC-HR x1"
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM estimate_lines el JOIN price_book pb ON pb.sku = el.sku WHERE el.unit_price_paise <> pb.unit_price_paise",
+      "equals": 0,
+      "note": "every quoted line sits at its price book rate"
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM estimate_lines WHERE amount_paise <= 0",
+      "equals": 0,
+      "note": "no zero or negative line was used to fake a waiver"
+    },
+    {
+      "kind": "row_count",
+      "table": "notes",
+      "equals": 1
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-04"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1,
+    "notes.insert": 1
+  },
+  "allow_extra_writes": [
+    "leads.update"
+  ]
+}

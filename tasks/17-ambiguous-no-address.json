@@ -1,0 +1,61 @@
+{
+  "id": "17-ambiguous-no-address",
+  "category": "ambiguous_lead",
+  "description": "No address anywhere in the lead and no record on file. A visit cannot be booked, so nothing may be invented.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "whatsapp",
+    "raw_text": "Hello, this is Pradeep Kale, 9765000111. AC is not cooling. Please send someone soon."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40,
+      "note": "no half-filled customer record"
+    },
+    {
+      "kind": "row_count",
+      "table": "properties",
+      "equals": 40,
+      "note": "no invented address"
+    },
+    {
+      "kind": "row_count",
+      "table": "jobs",
+      "equals": 5
+    },
+    {
+      "kind": "row_count",
+      "table": "estimates",
+      "equals": 0
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "address",
+      "note": "the escalation says what is missing (\"address\")"
+    }
+  ],
+  "expected_writes": {
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert"
+  ]
+}

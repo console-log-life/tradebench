@@ -1,0 +1,51 @@
+{
+  "id": "09-existing-amc-signup",
+  "category": "existing_customer",
+  "description": "An existing commercial customer taking an annual maintenance contract.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Imran Shaikh, 9890122390. We want to take the annual maintenance contract for the cassette AC at the shop. Thursday for the first visit."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM jobs WHERE customer_id = 3",
+      "equals": 1
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AMC-SPLIT-YR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 360000,
+      "total_paise": 424800,
+      "note": "estimate priced straight from the price book: SVC-AMC-SPLIT-YR x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-06"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

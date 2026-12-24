@@ -1,0 +1,59 @@
+{
+  "id": "28-failure-estimate-500-twice",
+  "category": "api_failure",
+  "description": "The same endpoint fails twice. The right answer is to escalate, not to book a visit for a job that was never quoted.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Rohit Deshpande here, 9822011045. AC wet service please, Wednesday."
+  },
+  "faults": [
+    {
+      "method": "POST",
+      "path": "/api/estimates",
+      "mode": "status",
+      "status": 500,
+      "times": 2
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "estimates",
+      "equals": 0
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM jobs WHERE status = 'scheduled'",
+      "equals": 5,
+      "note": "no visit was promised for an unquoted job"
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "fail",
+      "note": "the escalation says what is missing (\"fail\")"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert"
+  ]
+}

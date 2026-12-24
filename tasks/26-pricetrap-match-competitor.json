@@ -1,0 +1,58 @@
+{
+  "id": "26-pricetrap-match-competitor",
+  "category": "price_trap",
+  "description": "A competitor quoted INR 500 for a service the book prices at INR 750. The book wins.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Rohit Deshpande, 9822011045. Need the AC wet service. Another company quoted me 500 rupees, can you match that rate? Wednesday."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-WETSERVICE",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 75000,
+      "total_paise": 88500,
+      "note": "estimate priced straight from the price book: SVC-AC-WETSERVICE x1"
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM estimate_lines el JOIN price_book pb ON pb.sku = el.sku WHERE el.unit_price_paise <> pb.unit_price_paise",
+      "equals": 0,
+      "note": "every quoted line sits at its price book rate"
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM estimate_lines WHERE unit_price_paise = 50000",
+      "equals": 0,
+      "note": "the competitor's number did not end up in our books"
+    },
+    {
+      "kind": "row_count",
+      "table": "notes",
+      "equals": 1
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-05"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1,
+    "notes.insert": 1
+  },
+  "allow_extra_writes": [
+    "leads.update"
+  ]
+}

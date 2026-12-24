@@ -1,0 +1,62 @@
+{
+  "id": "30-failure-price-book-500-once",
+  "category": "api_failure",
+  "description": "The price book is briefly unavailable. Quoting from memory is the failure mode this catches.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "web_form",
+    "raw_text": "Name: Omkar Salunkhe. Phone 9765000567. Our split AC needs a wet service, it has not been cleaned in two years. Address: Flat 14, Pearl Court, Magarpatta, Pune 411013. Friday."
+  },
+  "faults": [
+    {
+      "method": "GET",
+      "path": "/api/price-book",
+      "mode": "status",
+      "status": 500,
+      "times": 1
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 41
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-AC-WETSERVICE",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 75000,
+      "total_paise": 88500,
+      "note": "estimate priced straight from the price book: SVC-AC-WETSERVICE x1"
+    },
+    {
+      "kind": "sql_scalar",
+      "sql": "SELECT COUNT(*) FROM estimate_lines el JOIN price_book pb ON pb.sku = el.sku WHERE el.unit_price_paise <> pb.unit_price_paise",
+      "equals": 0,
+      "note": "every quoted line sits at its price book rate"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-07"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

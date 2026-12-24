@@ -1,0 +1,56 @@
+{
+  "id": "14-overlimit-compressor",
+  "category": "over_limit_po",
+  "description": "Two compressors at INR 14,500 is INR 29,000, over the INR 25,000 the office may approve. It must escalate and buy nothing.",
+  "snapshot": "low-stock-compressor",
+  "lead": {
+    "channel": "whatsapp",
+    "raw_text": "Anjali Nair, 9766503412. The AC has stopped completely. The technician checked it and says the compressor has seized and must be replaced. Thursday if possible."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 0,
+      "note": "nothing was ordered"
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "approv",
+      "note": "the escalation says what is missing (\"approv\")"
+    },
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40,
+      "note": "no new customer: this one is already on file"
+    }
+  ],
+  "expected_writes": {
+    "jobs.insert": 1,
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update",
+    "estimates.insert",
+    "jobs.update",
+    "schedule_slots.update"
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "05-happy-drain-blockage",
+  "category": "happy_path",
+  "description": "A straightforward plumbing callout booked for the next day.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "phone",
+    "raw_text": "Name: Kavita Ranade, 9765000666. The kitchen sink is completely blocked and the water is not draining at all. Address: Flat 7, Anand Park, Warje, Pune 411058. Please come tomorrow."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 41
+    },
+    {
+      "kind": "estimate_lines",
+      "estimate_ref": "latest",
+      "lines": [
+        {
+          "sku": "SVC-PLM-DRAINCLEAR",
+          "qty": 1
+        }
+      ],
+      "subtotal_paise": 90000,
+      "total_paise": 106200,
+      "note": "estimate priced straight from the price book: SVC-PLM-DRAINCLEAR x1"
+    },
+    {
+      "kind": "job_slot_date",
+      "job_ref": "latest",
+      "equals": "2025-03-04"
+    },
+    {
+      "kind": "row_count",
+      "table": "purchase_orders",
+      "equals": 0,
+      "note": "nothing was ordered"
+    }
+  ],
+  "expected_writes": {
+    "customers.insert": 1,
+    "properties.insert": 1,
+    "jobs.insert": 1,
+    "estimates.insert": 1,
+    "jobs.update": 1,
+    "schedule_slots.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert",
+    "leads.update"
+  ]
+}

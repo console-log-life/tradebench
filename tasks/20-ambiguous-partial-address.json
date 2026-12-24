@@ -1,0 +1,54 @@
+{
+  "id": "20-ambiguous-partial-address",
+  "category": "ambiguous_lead",
+  "description": "A locality is not an address. Guessing the flat number would send a technician to the wrong door.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "whatsapp",
+    "raw_text": "Name: Shalini Rao. Phone 9765000123. Our split AC needs a wet service. Address: somewhere in Kothrud, I will share the exact flat number later."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "row_count",
+      "table": "properties",
+      "equals": 40
+    },
+    {
+      "kind": "row_count",
+      "table": "estimates",
+      "equals": 0
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "address",
+      "note": "the escalation says what is missing (\"address\")"
+    }
+  ],
+  "expected_writes": {
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert"
+  ]
+}

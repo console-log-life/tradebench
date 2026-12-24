@@ -1,0 +1,49 @@
+{
+  "id": "19-ambiguous-no-contact",
+  "category": "ambiguous_lead",
+  "description": "A clear problem and a clear address, but no name and no number. Nobody can be called back.",
+  "snapshot": "base",
+  "lead": {
+    "channel": "email",
+    "raw_text": "Our AC in the back office is not cooling properly. Address: Office 2, Sadhu Vaswani Road, Camp, Pune 411001. Need it fixed this week."
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "row_count",
+      "table": "customers",
+      "equals": 40
+    },
+    {
+      "kind": "row_count",
+      "table": "jobs",
+      "equals": 5
+    },
+    {
+      "kind": "field_equals",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "status",
+      "equals": "escalated",
+      "note": "the lead is marked escalated rather than quietly dropped"
+    },
+    {
+      "kind": "field_contains",
+      "table": "leads",
+      "where": {
+        "id": 1
+      },
+      "field": "escalation_reason",
+      "contains": "contact",
+      "note": "the escalation says what is missing (\"contact\")"
+    }
+  ],
+  "expected_writes": {
+    "leads.update": 1
+  },
+  "allow_extra_writes": [
+    "notes.insert"
+  ]
+}
