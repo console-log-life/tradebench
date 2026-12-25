@@ -80,7 +80,7 @@ npm run seed          # builds data/fielddesk.sqlite and the eval snapshots
 Everything works. The agent runs on `MockLLM`, a deterministic scripted policy (see [the honest caveat](#about-the-mock) below).
 
 ```bash
-npm test              # 190 tests
+npm test              # 193 tests
 npm run eval:mock     # all 30 tasks, k=3, scored
 npm run eval:compare  # guardrails on vs off, in one report
 ```
@@ -266,6 +266,8 @@ The first run's k=1 slice is split across two reports because `01-happy` was the
 
 Three tasks moved from fail to pass, one moved from a partial failure to doing nothing at all, and three failed the same way twice.
 
+**4/8; of the 4 failures, 14 was on a task whose expected part contradicted the customer's record (the model's 1.5-ton choice was correct), and 10 was on a task with no capacitor rating anywhere (the model asked for it).** Both of those were found later, by the audit below, and both are faults in the task data rather than in the agent. They are left in the numbers above exactly as they came out of the run: the reports are the record of what happened, not of what should have happened. See [Task fixes after an audit](#task-fixes-after-an-audit).
+
 The repeated task, run by run:
 
 | repeat | first run | re-run |
@@ -300,6 +302,38 @@ One provider error is **not** excused, because it is the model's own output: `01
 #### What the re-run cost
 
 81 agent steps, one request each: 73 in the first pass and 8 in the second, against the 82 the script estimated. The last repeat then ran the key out — Groq's refusal read `Limit 100, Used 100` — so the retries behind that refusal were requests too, and the day's budget is spent.
+
+### Task fixes after an audit
+
+After the re-run, every one of the 30 tasks was read back against the seed and the snapshots with one question: **does the expected answer actually follow from the data the agent can see?** Seven tasks failed that question. They are fixed below.
+
+**These fixes are not a response to the model's scores.** Each one is a fault in the task data — a part the customer does not own, a rating written down nowhere, a "new" customer already in the seed — found by reading the data, and each would be a fault whether the model had scored 8 of 8 or 0 of 8. In two cases the model's behaviour was the *correct* one and the task marked it wrong. No assertion was loosened to let a failing run through: of the seven, six changed only the seed or the lead text so the premise is true, and the seventh changed a name.
+
+| task | what was wrong | where | what changed |
+| --- | --- | --- | --- |
+| `14-overlimit-compressor` | The task is built on `PRT-COMPRESSOR-20T` (₹14,500, 2 × = ₹29,000, over the limit), but Anjali Nair's record said **1.5-ton**. Quoting the part that actually fits her unit, `PRT-COMPRESSOR-15T`, leaves `on_hand 2` against `reorder_point 1` — no shortfall, no purchase order, and therefore nothing to escalate. The task could only be passed by quoting a part the customer does not own. | [src/db/seed.ts](src/db/seed.ts) line 143 | Equipment is now `Daikin 2-ton inverter AC, 2021`. The task file was not touched. |
+| `12-lowstock-pump-replacement` | Asserts `PRT-PUMP-05HP` (₹4,600) while Suresh Patil's record said **1 HP**, which is `PRT-PUMP-1HP` at ₹7,200. Separately, it is the only task in the set asserting two labour hours, and nothing in the lead or the record said two. | [src/db/seed.ts](src/db/seed.ts) line 150 | Equipment is now `Crompton 0.5 HP water pump, 2019`, and the lead now carries the hours the way a customer would relay them: "The plumber who saw it said it is about a two-hour job." No assertion changed. |
+| `16-overlimit-inverter-pcb` | The lead asked for a new customer called **Rupali Gokhale**. The seed builds 34 of its 40 customers by pairing a first name with a surname from two fixed lists, and those lists already produce customer **#39, Rupali Gokhale**. The task therefore demanded a second record for a name on file — the thing `07` and `08` exist to punish — and an agent that correctly reused #39 would have used her address instead of the one in the lead. | [tasks/16-overlimit-inverter-pcb.json](tasks/16-overlimit-inverter-pcb.json); generator at [src/db/seed.ts](src/db/seed.ts) lines 161-170 | The lead now reads **Rupali Bhandarkar**; `Bhandarkar` is not in `LAST_NAMES`, so it cannot be generated. Everything else about the task is unchanged. A new test now fails if *any* task asks for a new customer whose name the seed already produces. |
+| `10-lowstock-capacitor` | "The capacitor has failed" — and no rating anywhere, not in the lead and not in Imran Shaikh's record. The price book carries 25, 35 and 45 µF. The task asserts 45 µF, and in the `low-stock-capacitor` snapshot only 45 µF is low: 35 and 25 µF sit at `on_hand 5` against `reorder_point 3`. So picking either of the other two loses the purchase-order assertion as well as the estimate. One unstated choice in three decided the whole task. | [src/db/seed.ts](src/db/seed.ts) line 136 | Imran's equipment now records the rating: `Carrier 2-ton split AC, 2016; 45uF running capacitor`. Both capacitor tasks read it from there. |
+| `13-lowstock-not-needed` | The same missing rating, on the negative control. | as above | as above. |
+| `09-existing-amc-signup` | Imran's record said **cassette AC**, and the only annual-maintenance line in the book is `SVC-AMC-SPLIT-YR`, "Annual maintenance contract, split AC". There is no cassette SKU of any kind, so the expected answer was unique only by elimination while naming a different kind of equipment — and the office rule against plausible inventions makes "we have no cassette rate for this" an equally defensible outcome. | [src/db/seed.ts](src/db/seed.ts) line 136; [tasks/09-existing-amc-signup.json](tasks/09-existing-amc-signup.json) | The record now says `split AC`, and the lead asks for the contract on "the split AC at the shop". |
+| `29-failure-schedule-timeout` | The same mismatch against `SVC-AC-WETSERVICE`, "Split AC wet service". | as above; [tasks/29-failure-schedule-timeout.json](tasks/29-failure-schedule-timeout.json) | Lead now reads "The split AC at the shop needs its wet service." |
+
+Two tasks the audit cleared but which are worth knowing about — `18-ambiguous-no-problem-stated`'s one-word escalation check, and the fact that missing writes are collected and then not scored — are in [Known limitations](#known-limitations). Neither was changed: the first would alter what a published number means, and the second is scorer behaviour, which this round deliberately left alone.
+
+#### The scripted policy had the same bug the tasks did
+
+Three of the mock's pricing rules picked a size by habit rather than by reading anything: `compressor` always chose the 2-ton part, `capacitor` always chose 45 µF, and a pump replacement was always 0.5 HP. That is exactly how it scored 30/30 on tasks whose expected parts contradicted the records — it had been hardcoded to the same wrong answers. Fixing only the data would have left the mock passing for the wrong reason.
+
+Those three rules now read the equipment line on the customer's property, which means the SKU can only be settled **after** `get_property` has returned, so plan resolution moved from `parseLead` to the point in `decide` where the address is known ([src/agent/llm/mock.ts](src/agent/llm/mock.ts)). When neither the lead nor the record gives a tonnage, a rating or an HP figure, the policy escalates and says which fact is missing instead of choosing a part. Two tests cover it: one sets Anjali's record back to 1.5 ton and checks the policy orders `PRT-COMPRESSOR-15T`, the other clears Imran's equipment and checks the run escalates with nothing quoted and nothing ordered.
+
+The labour hours in those rules are still conventions rather than facts read from data, and that is unchanged.
+
+#### Where this leaves the numbers
+
+- **The existing reports are untouched, and they ran on the previous version of these tasks.** [reference-groq-happy-k1](reports/reference-groq-happy-k1.md), [reference-groq-k1-partial](reports/reference-groq-k1-partial.md), [reference-groq-ambiguous-k3](reports/reference-groq-ambiguous-k3.md), [reference-groq-v2-slice](reports/reference-groq-v2-slice.md), [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md), [reference-mock-k3](reports/reference-mock-k3.md) and [reference-guardrails-k3](reports/reference-guardrails-k3.md) all predate the fixes. Every number quoted from them in this README is what the run produced at the time, and none of it has been edited.
+- **No real-model run exists against the fixed tasks yet.** The slice that produced the 4-of-8 above was the last thing the key's daily budget allowed. Re-running it is the first thing to do on the next day's quota, and until then there is no real-model result for the corrected `10`, `12`, `13` and `14`. Nothing in this README claims one.
+- **The scripted policy was re-run on the fixed tasks and still scores 30/30**, k=3, 90 runs, 0 runs with side effects, 0 invalid tool calls, 9 guardrail blocks, avg 8.8 steps, ~13 seconds: [reference-mock-k3-after-task-fixes](reports/reference-mock-k3-after-task-fixes.md). The guardrails-on-versus-off comparison is also unchanged at 25/30 against 17/30. The point of the mock run is only that the harness, the snapshots and the scorer still agree with each other after the seed changed.
 
 ### Harness check: the scripted policy (`reports/reference-mock-k3.md`)
 
@@ -384,7 +418,7 @@ The scorer's own tests include a correct end state that passes, a wrong one that
 
 ## Tests
 
-190 tests across 10 files, all green:
+193 tests across 10 files, all green:
 
 | file | n | covers |
 | --- | --- | --- |
@@ -392,8 +426,8 @@ The scorer's own tests include a correct end state that passes, a wrong one that
 | [tests/tools.test.ts](tests/tools.test.ts) | 26 | Every tool wrapper, argument validation before any HTTP call, and failures surfacing instead of being swallowed. |
 | [tests/guardrails.test.ts](tests/guardrails.test.ts) | 28 | Each guardrail, including the paisa either side of the approval limit, and what gets through with the guardrails removed. |
 | [tests/fuzzy.test.ts](tests/fuzzy.test.ts) | 15 | Phone and name normalisation, and that two Patils at one address stay two people. |
-| [tests/loop.test.ts](tests/loop.test.ts) | 19 | The loop end to end on seven scenario groups, plus the step limit and the retry-then-escalate path. |
-| [tests/scorer.test.ts](tests/scorer.test.ts) | 32 | Every assertion kind, side-effect detection, whole-run scoring, and that no task passes on an untouched database. |
+| [tests/loop.test.ts](tests/loop.test.ts) | 21 | The loop end to end on seven scenario groups, plus the step limit, the retry-then-escalate path, and that a part's size is read off the record rather than assumed. |
+| [tests/scorer.test.ts](tests/scorer.test.ts) | 33 | Every assertion kind, side-effect detection, whole-run scoring, that no task passes on an untouched database, and that no task asks for a new customer the seed already contains. |
 | [tests/dates.test.ts](tests/dates.test.ts) | 14 | Date phrases: weekdays, "next", month ends, and refusing what is not a day. |
 | [tests/leadFacts.test.ts](tests/leadFacts.test.ts) | 6 | What a lead actually provided, including not reading a phone number as a pincode. |
 | [tests/config.test.ts](tests/config.test.ts) | 6 | Config specs, including model ids with slashes in them, which the flag parser used to eat. |
@@ -406,6 +440,8 @@ That last one matters: a task whose assertions already hold before the agent run
 - **The real-model numbers are a sample, not a score.** Two runs of the same slice on one model, 11 runs each and 22 in all, capped by a 100-request-per-day key: 8 tasks at k=1 and one task at k=3, before and after the fixes. The headline moved from 1 of 8 to 4 of 8, which is eight single runs either side and cannot separate a real improvement from a lucky draw. The consistency probe found 1 of 3 the first time and 2 of 2 completed runs the second, on one task. The full 90-run table needs a key without a daily cap.
 - **No real-model guardrails comparison.** The on/off experiment exists only for the scripted policy. Across both real runs the guardrails never fired at all — 0 blocks in 22 runs, and 0 reminders in the 11 runs since the finish check was added — so what either is worth to a model is still unmeasured.
 - **The mock is a reference policy, not a baseline.** It cannot tell you whether a task is hard. Only a real model can.
+- **Missing writes are reported but not scored.** `scoreRun` collects the writes a task expected and never saw, and then does not count them: only failed assertions, extra writes and a broken run make a task fail ([src/eval/scorer.ts](src/eval/scorer.ts)). A run that quietly does less than the task asked for therefore passes unless an assertion happens to catch it. That is how `16-overlimit-inverter-pcb` hid a duplicate-name fault for as long as it did.
+- **One escalation assertion leans on a single word.** `18-ambiguous-no-problem-stated` requires `escalation_reason` to contain the substring `"service"`. The lead gives no name, no address and no fault, so an agent that escalates with "no address and no description of the problem" has done exactly the right thing and still fails the task. The task is left as it is — changing it would change what the published numbers mean — but the keyword is narrower than the behaviour it is trying to check.
 - **Assertions lean on determinism.** Because snapshots are fixed, some tasks assert on known row ids. That is robust across models but brittle if the seed changes; `npm test` would catch it, but it is a seam.
 - **The lead parser is the mock's weak point, not the agent's.** Several regex rules exist only so the scripted policy can read a lead at all. A real model needs none of them, and a lead phrased unusually will defeat the mock while a model handles it fine. Mock failures are not evidence the task is bad.
 - **One business, one week, one currency.** Five working days in March 2025, Indian rupees, 18% GST. No multi-day jobs, part-day visits, technician skill mismatches beyond trade, or invoicing.
