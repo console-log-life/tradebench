@@ -307,7 +307,7 @@ One provider error is **not** excused, because it is the model's own output: `01
 
 After the re-run, every one of the 30 tasks was read back against the seed and the snapshots with one question: **does the expected answer actually follow from the data the agent can see?** Seven tasks failed that question. They are fixed below.
 
-**These fixes are not a response to the model's scores.** Each one is a fault in the task data — a part the customer does not own, a rating written down nowhere, a "new" customer already in the seed — found by reading the data, and each would be a fault whether the model had scored 8 of 8 or 0 of 8. In two cases the model's behaviour was the *correct* one and the task marked it wrong. No assertion was loosened to let a failing run through: of the seven, six changed only the seed or the lead text so the premise is true, and the seventh changed a name.
+**These fixes are not a response to the model's scores.** Each one is a fault in the task data — a part the customer does not own, a rating written down nowhere, a "new" customer already in the seed — found by reading the data, and each would be a fault whether the model had scored 8 of 8 or 0 of 8. In two cases the model's behaviour was the *correct* one and the task marked it wrong. No assertion was loosened to let a failing run through: all seven fixes changed only the seed or the lead text, so that the premise each task already asserted is true in the data. Not one assertion, `expected_writes` entry or snapshot was changed.
 
 | task | what was wrong | where | what changed |
 | --- | --- | --- | --- |
