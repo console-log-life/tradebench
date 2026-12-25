@@ -5,6 +5,7 @@ import { checkAssertion, checkAssertions, describeAssertion, type Assertion } fr
 import { findSideEffects, findMissingWrites, writeCounts } from '../src/eval/sideEffects.js';
 import { scoreRun } from '../src/eval/scorer.js';
 import { taskSchema, loadTasks } from '../src/eval/task.js';
+import { parseLead } from '../src/agent/llm/mock.js';
 import type { AgentRun } from '../src/agent/loop.js';
 
 let db: Db;
@@ -353,6 +354,26 @@ describe('the task files themselves', () => {
   it('run their assertions against a clean snapshot without crashing', () => {
     for (const t of tasks) {
       expect(() => checkAssertions(db, t.assertions), t.id).not.toThrow();
+    }
+  });
+
+  it('never ask for a new customer whose name is already in the seed', () => {
+    // The seed builds 34 of its 40 customers by pairing a first name with a surname
+    // from two fixed lists, so a lead name can collide with one by accident. When it
+    // does, the task is asking the agent to create a second record for a name already
+    // on file - the exact thing the existing-customer tasks exist to punish - and the
+    // task's own expected_writes becomes unreachable without a duplicate.
+    const seeded = new Set(
+      (db.prepare('SELECT name FROM customers').all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    for (const t of tasks) {
+      if (!(t.expected_writes['customers.insert'] ?? 0)) continue;
+      const name = parseLead(`Lead #1 arrived via ${t.lead.channel}:\n\n"${t.lead.raw_text}"`).name;
+      expect(name, `${t.id}: no customer name could be read out of the lead`).toBeTruthy();
+      expect(
+        seeded.has(name!),
+        `${t.id} expects a new customer called "${name!}", but the seed already has one`,
+      ).toBe(false);
     }
   });
 

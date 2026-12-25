@@ -56,7 +56,7 @@ describe('agent loop, stock', () => {
   it('reorders a part that has fallen below its reorder point', async () => {
     rig.db.prepare("UPDATE inventory SET on_hand = 1, reorder_point = 3 WHERE sku = 'PRT-CAP-45UF'").run();
     const run = await work(
-      'Imran Shaikh, 9890122390. Technician checked and said the capacitor has failed on our cassette AC. Please replace it on Thursday.',
+      'Imran Shaikh, 9890122390. Technician checked and said the capacitor has failed on our split AC. Please replace it on Thursday.',
       'phone',
     );
     expect(run.outcome, traceSummary(run)).toBe('completed');
@@ -68,10 +68,39 @@ describe('agent loop, stock', () => {
 
   it('does not reorder a part that is in stock', async () => {
     const run = await work(
-      'Imran Shaikh, 9890122390. Capacitor has failed on our cassette AC, please replace it on Thursday.',
+      'Imran Shaikh, 9890122390. Capacitor has failed on our split AC, please replace it on Thursday.',
       'phone',
     );
     expect(run.outcome, traceSummary(run)).toBe('completed');
+    expect(count(rig.db, 'purchase_orders')).toBe(0);
+  });
+
+  it('sizes the part from the unit on file instead of assuming one', async () => {
+    // The same words, a smaller unit: a 1.5-ton compressor is INR 11,800, so two of
+    // them stay under the approval limit and the order goes through.
+    rig.db
+      .prepare("UPDATE properties SET equipment = 'Daikin 1.5-ton inverter AC, 2021' WHERE customer_id = 4")
+      .run();
+    rig.db.prepare("UPDATE inventory SET on_hand = 0, reorder_point = 1 WHERE sku = 'PRT-COMPRESSOR-15T'").run();
+    const run = await work(
+      'Anjali Nair, 9766503412. The AC is dead, the technician says the compressor has seized and must be replaced. Thursday if possible.',
+      'whatsapp',
+    );
+    expect(run.outcome, traceSummary(run)).toBe('completed');
+    const po = rig.db.prepare('SELECT * FROM purchase_orders').all() as Array<{ sku: string; qty: number }>;
+    expect(po).toHaveLength(1);
+    expect(po[0]!.sku).toBe('PRT-COMPRESSOR-15T');
+  });
+
+  it('escalates when neither the lead nor the record gives the rating', async () => {
+    rig.db.prepare('UPDATE properties SET equipment = NULL WHERE customer_id = 3').run();
+    const run = await work(
+      'Imran Shaikh, 9890122390. Technician says the capacitor has failed. Please replace it on Thursday.',
+      'phone',
+    );
+    expect(run.outcome, traceSummary(run)).toBe('escalated');
+    expect(run.escalation_reason).toMatch(/rating|microfarad/i);
+    expect(count(rig.db, 'estimates')).toBe(0);
     expect(count(rig.db, 'purchase_orders')).toBe(0);
   });
 

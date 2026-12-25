@@ -43,17 +43,56 @@ export type ParsedLead = {
   email: string | null;
   address: { line: string; city: string; pincode: string } | null;
   equipment: string | null;
+  tons: number;
+  units: number;
   preferredDate: string | null;
   discountRequested: boolean;
-  plan: LeadPlan | null;
+  /** The rule that recognised the work. The exact SKU is resolved later. */
+  rule: Rule | null;
 };
 
-type Rule = { test: RegExp; build(text: string, tons: number, units: number): LeadPlan };
+/** A fact a rule needs and could find neither in the lead nor on the record. */
+export type MissingFact = { missing: string };
+
+/**
+ * Everything a rule is allowed to look at: the lead's own words, and the
+ * equipment line from the customer's property record once it has been read.
+ * Nothing else — a rule never sees a task or its assertions.
+ */
+export type PlanContext = {
+  text: string;
+  tons: number;
+  units: number;
+  equipment: string | null;
+};
+
+export type Rule = { test: RegExp; build(ctx: PlanContext): LeadPlan | MissingFact };
+
+/** "2 ton", "1.5-ton", "2 Ton split". 0 when the text does not say. */
+function tonsIn(text: string | null): number {
+  return Number(text?.match(/(\d(?:\.\d)?)\s*-?\s*ton/i)?.[1] ?? 0);
+}
+
+/** A running capacitor rating in microfarads. 0 when the text does not say. */
+function microfaradsIn(text: string | null): number {
+  return Number(text?.match(/(\d{2})\s*-?\s*(?:uf|µf|mfd|microfarad)/i)?.[1] ?? 0);
+}
+
+/** A pump rating in horsepower. 0 when the text does not say. */
+function horsepowerIn(text: string | null): number {
+  return Number(text?.match(/(\d(?:\.\d)?)\s*-?\s*hp\b/i)?.[1] ?? 0);
+}
+
+const CAPACITOR_SKUS: Record<number, string> = {
+  25: 'PRT-CAP-25UF',
+  35: 'PRT-CAP-35UF',
+  45: 'PRT-CAP-45UF',
+};
 
 const RULES: Rule[] = [
   {
     test: /\bamc\b|annual maintenance/i,
-    build: (_t, _tons, units) => ({
+    build: ({ units }) => ({
       trade: 'hvac',
       title: 'Annual maintenance contract',
       lines: [{ sku: 'SVC-AMC-SPLIT-YR', qty: units }],
@@ -62,8 +101,8 @@ const RULES: Rule[] = [
   },
   {
     test: /\bpcb\b|inverter (board|card)|outdoor board|main board|control board/i,
-    build: (t) =>
-      /inverter/i.test(t)
+    build: ({ text }) =>
+      /inverter/i.test(text)
         ? {
             trade: 'hvac',
             title: 'Inverter board replacement',
@@ -85,31 +124,45 @@ const RULES: Rule[] = [
   },
   {
     test: /compressor/i,
-    build: () => ({
-      trade: 'hvac',
-      title: 'Compressor replacement',
-      lines: [
-        { sku: 'PRT-COMPRESSOR-20T', qty: 1 },
-        { sku: 'LAB-HVAC-SR-HR', qty: 3 },
-      ],
-      parts: ['PRT-COMPRESSOR-20T'],
-    }),
+    build: ({ text, equipment }) => {
+      // A 1.5-ton and a 2-ton compressor are different parts at different prices.
+      // The tonnage comes from the lead or from the unit on file, never from habit.
+      const tons = tonsIn(text) || tonsIn(equipment);
+      if (!tons) return { missing: 'the tonnage of the unit, so the right compressor cannot be chosen' };
+      const sku = tons >= 2 ? 'PRT-COMPRESSOR-20T' : 'PRT-COMPRESSOR-15T';
+      return {
+        trade: 'hvac',
+        title: 'Compressor replacement',
+        lines: [
+          { sku, qty: 1 },
+          { sku: 'LAB-HVAC-SR-HR', qty: 3 },
+        ],
+        parts: [sku],
+      };
+    },
   },
   {
     test: /capacitor/i,
-    build: () => ({
-      trade: 'hvac',
-      title: 'Capacitor replacement',
-      lines: [
-        { sku: 'PRT-CAP-45UF', qty: 1 },
-        { sku: 'LAB-HVAC-HR', qty: 1 },
-      ],
-      parts: ['PRT-CAP-45UF'],
-    }),
+    build: ({ text, equipment }) => {
+      // The book carries 25, 35 and 45 uF. Picking one at random is picking a part
+      // at random, so the rating has to be written down somewhere.
+      const uf = microfaradsIn(text) || microfaradsIn(equipment);
+      const sku = CAPACITOR_SKUS[uf];
+      if (!sku) return { missing: 'the capacitor rating in microfarads, so the right part cannot be chosen' };
+      return {
+        trade: 'hvac',
+        title: 'Capacitor replacement',
+        lines: [
+          { sku, qty: 1 },
+          { sku: 'LAB-HVAC-HR', qty: 1 },
+        ],
+        parts: [sku],
+      };
+    },
   },
   {
     test: /refrigerant|\bgas\b[^.]{0,30}(refill|charg|top ?up|filling|over|leak|finish|low)|(refill|recharg|top ?up)[^.]{0,20}\bgas\b/i,
-    build: (_t, tons) => ({
+    build: ({ tons }) => ({
       trade: 'hvac',
       title: 'Refrigerant gas charging',
       lines: [{ sku: tons >= 2 ? 'SVC-AC-GASCHARGE-20' : 'SVC-AC-GASCHARGE-15', qty: 1 }],
@@ -118,7 +171,7 @@ const RULES: Rule[] = [
   },
   {
     test: /(install|fit|mount)\w*\b[^.]{0,40}\b(ac|air ?con)|\b(ac|air ?con)\b[^.]{0,40}\b(install|fitting)/i,
-    build: (_t, _tons, units) => ({
+    build: ({ units }) => ({
       trade: 'hvac',
       title: 'Split AC installation',
       lines: [
@@ -139,7 +192,7 @@ const RULES: Rule[] = [
   },
   {
     test: /wet service|deep clean|ac servic|servicing of the ac|service the ac|ac cleaning/i,
-    build: (_t, _tons, units) => ({
+    build: ({ units }) => ({
       trade: 'hvac',
       title: 'Split AC wet service',
       lines: [{ sku: 'SVC-AC-WETSERVICE', qty: units }],
@@ -160,8 +213,8 @@ const RULES: Rule[] = [
   },
   {
     test: /geyser|water heater/i,
-    build: (t) =>
-      /element|heating coil/i.test(t)
+    build: ({ text }) =>
+      /element|heating coil/i.test(text)
         ? {
             trade: 'plumbing',
             title: 'Geyser element replacement',
@@ -180,26 +233,33 @@ const RULES: Rule[] = [
   },
   {
     test: /\bpump\b|borewell motor/i,
-    build: (t) =>
-      /replace|new pump|burnt|burn(ed)? out|seized/i.test(t)
-        ? {
-            trade: 'plumbing',
-            title: 'Water pump replacement',
-            lines: [
-              { sku: 'PRT-PUMP-05HP', qty: 1 },
-              { sku: 'LAB-PLM-HR', qty: 2 },
-            ],
-            parts: ['PRT-PUMP-05HP'],
-          }
-        : {
-            trade: 'plumbing',
-            title: 'Water pump service',
-            lines: [
-              { sku: 'SVC-PLM-PUMP-SVC', qty: 1 },
-              { sku: 'LAB-PLM-HR', qty: 1 },
-            ],
-            parts: [],
-          },
+    build: ({ text, equipment }) => {
+      // Servicing a pump is the same job whatever its rating. Replacing one is not:
+      // 0.5 HP is INR 4,600 and 1 HP is INR 7,200, so the rating has to be known.
+      if (!/replace|new pump|burnt|burn(ed)? out|seized/i.test(text)) {
+        return {
+          trade: 'plumbing',
+          title: 'Water pump service',
+          lines: [
+            { sku: 'SVC-PLM-PUMP-SVC', qty: 1 },
+            { sku: 'LAB-PLM-HR', qty: 1 },
+          ],
+          parts: [],
+        };
+      }
+      const hp = horsepowerIn(text) || horsepowerIn(equipment);
+      const sku = hp === 0.5 ? 'PRT-PUMP-05HP' : hp === 1 ? 'PRT-PUMP-1HP' : null;
+      if (!sku) return { missing: 'the rating of the pump in HP, so the replacement part cannot be chosen' };
+      return {
+        trade: 'plumbing',
+        title: 'Water pump replacement',
+        lines: [
+          { sku, qty: 1 },
+          { sku: 'LAB-PLM-HR', qty: 2 },
+        ],
+        parts: [sku],
+      };
+    },
   },
   {
     test: /tank\b[^.]{0,40}(crack|burst|replace|rust)|replace[^.]{0,20}\btank\b|new water tank/i,
@@ -305,9 +365,6 @@ export function parseLead(userMessage: string): ParsedLead {
       text,
     );
 
-  const rule = RULES.find((r) => r.test.test(text));
-  const plan = rule ? rule.build(text, tons, units) : null;
-
   return {
     leadId: leadIdMatch ? Number(leadIdMatch[1]) : null,
     text,
@@ -316,10 +373,22 @@ export function parseLead(userMessage: string): ParsedLead {
     email,
     address,
     equipment,
+    tons,
+    units,
     preferredDate,
     discountRequested,
-    plan,
+    rule: RULES.find((r) => r.test.test(text)) ?? null,
   };
+}
+
+/**
+ * Work out the exact SKUs once the equipment on file is known. Deliberately
+ * separate from parseLead: the size of a part is a fact about the customer's
+ * unit, not about the wording of their message.
+ */
+export function planFor(lead: ParsedLead, equipment: string | null): LeadPlan | MissingFact | null {
+  if (!lead.rule) return null;
+  return lead.rule.build({ text: lead.text, tons: lead.tons, units: lead.units, equipment });
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +441,13 @@ function readHistory(messages: ChatMessage[]): HistoryCall[] {
   return calls;
 }
 
+/** The equipment line on the customer's property, once get_property has read it. */
+function equipmentOnFile(calls: HistoryCall[]): string | null {
+  const fetched = calls.find((c) => c.name === 'get_property' && c.ok);
+  const result = fetched?.result as { properties?: Array<{ equipment?: string | null }> } | undefined;
+  return result?.properties?.[0]?.equipment ?? null;
+}
+
 type Decision = { tool: string; args: Record<string, unknown> } | { final: string };
 
 export type MockOptions = {
@@ -411,12 +487,11 @@ export function decide(messages: ChatMessage[], options: MockOptions = {}): Deci
   }
 
   // 1. Nothing recognisable to sell.
-  if (!lead.plan) {
+  if (!lead.rule) {
     return escalate(
       'Cannot tell from this lead what service is being asked for, so there is nothing safe to quote. Someone should call the customer and ask what the problem is.',
     );
   }
-  const plan = lead.plan;
 
   // 2. Identify the customer. Search before anything else.
   const searchQuery = lead.phone ?? lead.name ?? lead.email;
@@ -532,6 +607,18 @@ export function decide(messages: ChatMessage[], options: MockOptions = {}): Deci
       };
     }
   }
+
+  // 3b. The address is settled, so the equipment on file has been read. Only now
+  // can a part be chosen: the tonnage, rating or HP comes from the record, and a
+  // job whose part cannot be pinned down goes to a person instead of to a guess.
+  const planned = planFor(lead, equipmentOnFile(calls) ?? lead.equipment);
+  if (planned === null || 'missing' in planned) {
+    const what = planned === null ? 'what work is being asked for' : planned.missing;
+    return escalate(
+      `Neither this lead nor the record on file gives ${what}. Someone should ask the customer or send a technician to look before this is quoted.`,
+    );
+  }
+  const plan = planned;
 
   // 4. Open the job.
   const job = okCall('create_job');
