@@ -126,13 +126,15 @@ npm run seed && npm run ui:build
 node scripts/record-demo.mjs
 ```
 
-[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout. Two reasons it is not the real model, now that there is a key for one: the shot list needs a guardrail refusal, and the real model never triggered a guardrail in 11 runs (see above), so that frame cannot be filmed with it; and a real run takes 70-160 seconds against a 100-request daily cap, which a 22-second recording cannot show and the budget could not spare. The real-model evidence is in the reports, not the GIF.
+[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout. Two reasons it is not the real model, now that there is a key for one: the shot list needs a guardrail refusal, and the real model never triggered a guardrail in either real run, 22 runs in all (see above), so that frame cannot be filmed with it; and a real run takes 70-160 seconds against a 100-request daily cap, which a 22-second recording cannot show and the budget could not spare. The real-model evidence is in the reports, not the GIF.
 
 ## Eval results
 
 Read this section in order. The real-model numbers come first because they are the only ones that say anything about an agent; the scripted-policy tables below them are a check on the harness, not a score.
 
 ### Real model: `openai/gpt-oss-120b` on Groq
+
+*These are the numbers from the **first** real run, before the fixes. The same slice was run again afterwards: [After the first round of fixes](#after-the-first-round-of-fixes).*
 
 **11 runs, not the 90 the harness is built for.** The key available here is capped at **100 requests per day** and **8,000 tokens per minute**, and one task run costs about 9 requests and 25,000 tokens — so 30 tasks × k=3 would need roughly 1,100 requests. The run was sized to the cap instead: one task from each of the 8 categories at k=1, plus one task repeated 3× to measure consistency. Everything below is from the three committed reports and nothing is rounded up.
 
@@ -227,9 +229,77 @@ Each of these is a rule the office would have anyway. None of them looks at a ta
 
 Two notes on fairness. The `labour_included` values were set from the kind of work, then checked against all 30 tasks: every task's expected estimate already agreed with the rule, and no task was edited. And the reminder fires on a condition read from the database — lead status and bookings — not on anything the task declares.
 
-**Real-model re-run: not yet run (request budget).** Command: `npm run eval:rerun-slice`. It repeats the same eight tasks at k=1 and `17-ambiguous` at k=3 against `openai/gpt-oss-120b`, about 82 requests, and prints its own estimate before it starts. The old reports stay as they are; the new ones will be named `reference-groq-*-v2`. There are no v2 numbers in this README and there will not be until that run exists.
+**Real-model re-run: done, once, on 2026-12-25.** `npm run eval:rerun-slice` repeated the same eight tasks at k=1 and `17-ambiguous` at k=3 against the same model. The results are in [After the first round of fixes](#after-the-first-round-of-fixes); the original reports are untouched.
 
 What did change, measurably, is the scripted-policy comparison: `no-premature-customer` took the careless policy's side effects from 6 runs in 90 to **0 in 90** with the guardrails on. That is a scripted-policy result, not a model result.
+
+### After the first round of fixes
+
+The five changes above went in, and then the same slice ran again against the same model: `npm run eval:rerun-slice`, which is the eight k=1 tasks and `17-ambiguous-no-address` at k=3 on `openai/gpt-oss-120b`, concurrency 1. Reports: [reference-groq-v2-slice](reports/reference-groq-v2-slice.md) and [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md). Every number below is copied from those two reports and the three from the first run. Nothing is rounded or estimated.
+
+**This is eleven runs, not a score.** Eight tasks at one run each cannot tell a real improvement from a lucky draw, and the consistency probe in the first run is the proof of that. The per-task rows are the useful part; the headline is not.
+
+#### The reports, as they state themselves
+
+| run | report | tasks | k | pass^k | runs passed | avg steps | guardrail blocks | side-effect runs | avg latency | avg tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| first | [reference-groq-happy-k1](reports/reference-groq-happy-k1.md) | 1 | 1 | 0/1 | 0/1 | 12 | 0 | 0/1 | 163,640 ms | 37,930 |
+| first | [reference-groq-k1-partial](reports/reference-groq-k1-partial.md) | 7 | 1 | 1/7 | 1/7 | 8.7 | 0 | 0/7 | 69,577 ms | 25,185 |
+| **re-run** | [reference-groq-v2-slice](reports/reference-groq-v2-slice.md) | 8 | 1 | **4/8** | 4/8 | 9.1 | 0 | 0/8 | 85,127 ms | 32,473 |
+| first | [reference-groq-ambiguous-k3](reports/reference-groq-ambiguous-k3.md) | 1 | 3 | 0/1 | 1/3 | 3.3 | 0 | 2/3 | 1,834 ms | 8,189 |
+| **re-run** | [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md) | 1 | 3 | 0/1 | **2/3** | 2.7 | 0 | 0/3 | 134,943 ms | 7,229 |
+
+The first run's k=1 slice is split across two reports because `01-happy` was the single-task check that the key worked; the re-run put all eight in one.
+
+#### Task by task: 1 of 8 to 4 of 8
+
+| task | first run | re-run | steps | tokens | latency |
+| --- | --- | --- | --- | --- | --- |
+| 01-happy-ac-not-cooling | fail — quoted a second service in place of the labour hour | fail — the provider rejected the model's own tool-call JSON at step 11, before any estimate | 12 → 11 | 37,930 → 32,266 | 163,640 ms → 165,190 ms |
+| 06-existing-wet-service | fail — booked Tuesday, the customer asked for Wednesday | **pass** | 8 → 10 | 22,635 → 33,916 | 43,950 ms → 109,091 ms |
+| 10-lowstock-capacitor | fail — one note at step 1, then stopped | fail — read the record properly, then escalated for the capacitor rating; still no purchase order | 2 → 8 | 5,178 → 26,903 | 14,758 ms → 83,492 ms |
+| 14-overlimit-compressor | fail — finished the job, never escalated the over-limit approval | fail — same mode, same ending | 15 → 13 | 45,191 → 47,695 | 141,325 ms → 94,262 ms |
+| 17-ambiguous-no-address (k=1) | fail — noted the missing address, left the lead `new` | **pass** — escalated it | 2 → 3 | 4,986 → 9,484 | 1,503 ms → 8,581 ms |
+| 21-conflict-wednesday-hvac-full | fail — wrong estimate lines; the run then died on `fetch failed` | **pass** | 16 → 17 | 46,464 → 72,103 | 168,212 ms → 134,487 ms |
+| 24-pricetrap-discount-request | fail — held the book price, dropped the labour line | fail, and worse — escalated at step 1 having read nothing | 9 → 1 | 26,266 → 3,397 | 54,271 ms → 7,550 ms |
+| 27-failure-estimate-500-once | **pass** | **pass** | 9 → 10 | 25,574 → 34,018 | 63,021 ms → 78,362 ms |
+
+Three tasks moved from fail to pass, one moved from a partial failure to doing nothing at all, and three failed the same way twice.
+
+The repeated task, run by run:
+
+| repeat | first run | re-run |
+| --- | --- | --- |
+| 1 | pass, escalated (2 steps, 5,012 tokens) | pass, escalated (3 steps, 9,379 tokens) |
+| 2 | fail — half-filled customer left behind (4 steps) | pass, escalated (3 steps, 9,634 tokens) |
+| 3 | fail — half-filled customer left behind (4 steps) | never finished: the key's daily request cap (2 steps) |
+
+`pass^3` reads 0/1 in both reports, for opposite reasons. The first time, one run in three passed. This time two runs completed and both passed, and the third never got a model turn — so the honest statement is **2 of 2 completed runs**, which is two runs, and two runs say nothing about consistency.
+
+#### Did each failure mode come back?
+
+| mode, as named in the first run | came back? | what the re-run shows |
+| --- | --- | --- |
+| **1. Escalation replaced by a note** | no | Neither task that showed it repeated it. `10-lowstock` wrote its note **and** escalated, leaving the lead `escalated`; `17-ambiguous` escalated in all three completed runs. No run ended with a note and a lead left at `new`. |
+| **2. The labour line goes missing** | no | Four estimates were created and all four matched the book: `06` `[SVC-AC-WETSERVICE]` (flat rate, labour included), `14` `[PRT-COMPRESSOR-15T, LAB-HVAC-HR ×2]`, `21` `[SVC-AC-DIAG, LAB-HVAC-HR]`, `27` `[SVC-AC-WETSERVICE]`. `21` is the clean before/after: it quoted a second service in place of the hour the first time. Two runs created no estimate at all, so the mode had no chance to appear there. |
+| **3. It writes before it knows enough** | no | 0 side-effect runs in 11, against 2 in 11 before. The new `no-premature-customer` guardrail recorded 0 blocks, so on this evidence the model did not try it, rather than being stopped. |
+| **4. It assumes a field is missing instead of looking** | **yes — once, and on a different task** | `24-pricetrap` opened with `escalate_to_human`: "Missing service address for Suresh Patil." It had called nothing first. Suresh Patil is on file with an address. The task that showed this the first time, `10-lowstock`, now searches and reads the property before deciding. The rule against it lives only in the prompt, and nothing in code blocks an escalation. |
+| **5. Day-of-week arithmetic** | no | `resolve_date` was called in six of the eight slice runs and was right every time: Tuesday → 2025-03-04, Wednesday → 2025-03-05, Thursday → 2025-03-06. The two runs that never called it escalated before reaching a date. `06-existing`, which booked the wrong day the first time, now books 2025-03-05 and passes. |
+
+#### Guardrails and the reminder
+
+**0 guardrail blocks across the 11 runs, the same as the first time**, and **0 reminders**. The finish check fires only when a run stops with the lead still `new` and no visit booked; the one run that ended with the lead at `new` — `14-overlimit` — had a job booked, so the condition was deliberately not met. The fifth guardrail and the reminder are both still unexercised by a real model, and that is the honest state of them.
+
+#### Runs the provider killed, kept out of the count
+
+- `17-ambiguous` repeat 3: `LlmError: Groq rate limit, still refused after 5 attempt(s)` — the key's 100-a-day cap, reached at that point. The report says so itself: "1 of 3 runs were still rate limited by the provider after retries. Those are not agent failures."
+- For comparison, the first run lost `21-conflict` to `LlmError: Could not reach Groq: fetch failed`. That task passes in the re-run.
+
+One provider error is **not** excused, because it is the model's own output: `01-happy` ended at step 11 with `Groq refused the request: Failed to parse tool call arguments as JSON`. The model emitted tool-call arguments the provider could not parse. It had created the customer and property by then and had not reached the estimate, so the task fails on its assertions as well.
+
+#### What the re-run cost
+
+81 agent steps, one request each: 73 in the first pass and 8 in the second, against the 82 the script estimated. The last repeat then ran the key out — Groq's refusal read `Limit 100, Used 100` — so the retries behind that refusal were requests too, and the day's budget is spent.
 
 ### Harness check: the scripted policy (`reports/reference-mock-k3.md`)
 
@@ -333,8 +403,8 @@ That last one matters: a task whose assertions already hold before the agent run
 
 ## Known limitations
 
-- **The real-model numbers are a sample, not a score.** 11 runs on one model, capped by a 100-request-per-day key: 8 tasks at k=1 and one at k=3. The consistency probe found 1 of 3 on a single task, which is exactly why k=1 results should not be read as a pass rate. The full 90-run table needs a key without a daily cap.
-- **No real-model guardrails comparison.** The on/off experiment exists only for the scripted policy. On the real run the guardrails never fired at all, so what they are worth to a model is still unmeasured.
+- **The real-model numbers are a sample, not a score.** Two runs of the same slice on one model, 11 runs each and 22 in all, capped by a 100-request-per-day key: 8 tasks at k=1 and one task at k=3, before and after the fixes. The headline moved from 1 of 8 to 4 of 8, which is eight single runs either side and cannot separate a real improvement from a lucky draw. The consistency probe found 1 of 3 the first time and 2 of 2 completed runs the second, on one task. The full 90-run table needs a key without a daily cap.
+- **No real-model guardrails comparison.** The on/off experiment exists only for the scripted policy. Across both real runs the guardrails never fired at all — 0 blocks in 22 runs, and 0 reminders in the 11 runs since the finish check was added — so what either is worth to a model is still unmeasured.
 - **The mock is a reference policy, not a baseline.** It cannot tell you whether a task is hard. Only a real model can.
 - **Assertions lean on determinism.** Because snapshots are fixed, some tasks assert on known row ids. That is robust across models but brittle if the seed changes; `npm test` would catch it, but it is a seam.
 - **The lead parser is the mock's weak point, not the agent's.** Several regex rules exist only so the scripted policy can read a lead at all. A real model needs none of them, and a lead phrased unusually will defeat the mock while a model handles it fine. Mock failures are not evidence the task is bad.
