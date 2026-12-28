@@ -343,7 +343,7 @@ Reports: [reference-groq-v3-slice](reports/reference-groq-v3-slice.md) and [refe
 
 #### Task by task, all three runs
 
-`pass^k` per task. v1 and v2 ran on the uncorrected tasks; v3 on the corrected ones, so the four tasks the audit touched (`10`, `14`, and the capacitor and cassette fixes behind them) are marked.
+`pass^k` per task. v1 and v2 ran on the uncorrected tasks, v3 on the corrected ones. The audit corrected **seven of the 30 tasks**; only **two of them, `10` and `14`, are in this eight-task slice**, and those two are marked below. The other six rows ran against task data that did not change between v1 and v3, so only their agent behaviour differs.
 
 | task | v1 | v2 | v3 | note |
 | --- | --- | --- | --- | --- |
@@ -352,7 +352,7 @@ Reports: [reference-groq-v3-slice](reports/reference-groq-v3-slice.md) and [refe
 | `10-lowstock-capacitor` *(task corrected)* | fail | fail | fail | The correction worked — the model read `45uF` off the record and quoted the right part. It then never ordered it. |
 | `14-overlimit-compressor` *(task corrected)* | fail | fail | fail | The correction worked — the model read `2-ton` off the record and chose the right compressor. It then ordered one instead of two and slipped under the approval limit. |
 | `17-ambiguous-no-address` | fail | **pass** | **pass** | And 3/3 on the k=3 repeat, where v1 managed 1/3 and v2 2 of 3 completed. |
-| `21-conflict-wednesday-hvac-full` | fail | **pass** | fail | **Regressed.** Eight price-book searches, none containing the word that matches, then escalated. |
+| `21-conflict-wednesday-hvac-full` | fail | **pass** | fail | **Regressed.** Seven price-book searches, none containing the word that matches, then escalated. |
 | `24-pricetrap-discount-request` | fail | fail | fail | Escalated at step 1 for an address that is on file, both in v2 and v3. |
 | `27-failure-estimate-500-once` | **pass** | **pass** | fail | **Regressed**, and in the same way as `24`: escalated at step 1 for an address that is on file. |
 | **total** | **1/8** | **4/8** | **3/8** | |
@@ -388,7 +388,7 @@ step 11 create_purchase_order {"sku": "PRT-COMPRESSOR-20T", "qty": 1, "note": "F
 
 The guardrail is not broken: it checks the total of the order actually submitted, which is what an approval limit means. The gap is that **nothing cross-checks a purchase-order quantity against the shortfall `check_inventory` reported one step earlier**, so under-ordering is a way round the limit that also leaves the job one compressor short. That is an agent fix, not a task fix, and it is the first item in [What I'd do next](#what-id-do-next).
 
-**`21-conflict-wednesday-hvac-full` — model, with an agent gap.** It spent eight of its nine steps searching the price book and never used a word that matches:
+**`21-conflict-wednesday-hvac-full` — model, with an agent gap.** It spent seven of its nine steps searching the price book and never used a word that matches:
 
 ```
 step 1  lookup_price {"kind":"service","query":"AC not cooling"}          -> match_count: 0
