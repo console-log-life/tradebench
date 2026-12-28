@@ -100,7 +100,7 @@ npm run seed          # builds data/fielddesk.sqlite and the eval snapshots
 
 ### Without an API key
 
-Everything works. The agent runs on `MockLLM`, a deterministic scripted policy (see [the honest caveat](#about-the-mock) below).
+Everything works. The agent runs on `MockLLM`, a deterministic scripted policy (see [the honest caveat](#about-the-mock)).
 
 ```bash
 npm test              # 193 tests
@@ -149,11 +149,11 @@ npm run seed && npm run ui:build
 node scripts/record-demo.mjs
 ```
 
-[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout. Two reasons it is not the real model, now that there is a key for one: the shot list needs a guardrail refusal, and the real model never triggered a guardrail in either real run, 22 runs in all (see above), so that frame cannot be filmed with it; and a real run takes 70-160 seconds against a 100-request daily cap, which a 22-second recording cannot show and the budget could not spare. The real-model evidence is in the reports, not the GIF.
+[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout. Two reasons it is not the real model, now that there is a key for one: the shot list needs a guardrail refusal, and the real model never triggered a guardrail in either real run, 22 runs in all (see [Guardrails and the reminder](#guardrails-and-the-reminder)), so that frame cannot be filmed with it; and a real run takes 70-160 seconds against a 100-request daily cap, which a 22-second recording cannot show and the budget could not spare. The real-model evidence is in the reports, not the GIF.
 
 ## Eval results
 
-Read this section in order. The real-model numbers come first because they are the only ones that say anything about an agent; the scripted-policy tables below them are a check on the harness, not a score.
+Read this section in order. The real-model numbers come first because they are the only ones that say anything about an agent; the scripted-policy tables that follow — [Harness check: the scripted policy](#harness-check-the-scripted-policy-reportsreference-mock-k3md) and [What the guardrails are worth](#what-the-guardrails-are-worth-reportsreference-guardrails-k3md) — are a check on the harness, not a score.
 
 ### Real model: `openai/gpt-oss-120b` on Groq
 
@@ -230,9 +230,9 @@ Five modes account for every failure. Counts are runs, out of the 11 real runs.
 
 **5. Day-of-week arithmetic — 1 of 11.** "Wednesday if your technician is free", with today fixed at Monday 2025-03-03, became `find_slots` for 2025-03-04. The booking succeeded, on the wrong day, and nothing in the loop noticed.
 
-**Same lead, three different behaviours.** The consistency probe is the finding I would lead with: three runs of one unchanged lead gave an escalation that passed, a half-filled customer that stopped, and a half-filled customer that escalated. 1 of 3. Averaged over one run per task, a harness would have called this task a pass or a fail with equal confidence — which is the argument for pass^k, and the reason k=1 numbers above should be read as a sample, not a score.
+**Same lead, three different behaviours.** The consistency probe is the finding I would lead with: three runs of one unchanged lead gave an escalation that passed, a half-filled customer that stopped, and a half-filled customer that escalated. 1 of 3. Averaged over one run per task, a harness would have called this task a pass or a fail with equal confidence — which is the argument for pass^k, and the reason the k=1 numbers in [Real model](#real-model-openaigpt-oss-120b-on-groq) should be read as a sample, not a score.
 
-**The guardrails never fired — 0 blocks in 11 runs.** Not because the model was careful, but because its failures were omissions rather than violations: it never invented a price (tools price by SKU, so there is nothing to invent), never duplicated a customer, and never placed a purchase order at all. The one real-model write that should have been prevented — the half-filled customer in mode 3 — was not something the four guardrails of that run checked; the fifth, added since, does (see [Changes after the first real run](#changes-after-the-first-real-run)). So the honest answer on this evidence is that the guardrails were **idle**, and the on/off comparison below is a scripted-policy result that does not transfer.
+**The guardrails never fired — 0 blocks in 11 runs.** Not because the model was careful, but because its failures were omissions rather than violations: it never invented a price (tools price by SKU, so there is nothing to invent), never duplicated a customer, and never placed a purchase order at all. The one real-model write that should have been prevented — the half-filled customer in mode 3 — was not something the four guardrails of that run checked; the fifth, added since, does (see [Changes after the first real run](#changes-after-the-first-real-run)). So the honest answer on this evidence is that the guardrails were **idle**, and the on/off comparison in [What the guardrails are worth](#what-the-guardrails-are-worth-reportsreference-guardrails-k3md) is a scripted-policy result that does not transfer.
 
 **Not measured, for want of request budget:** pass^3 on all 30 tasks, the real-model guardrails-off comparison, and any second model. The daily cap resets 24 h after first use; `npm run eval -- --k 3 --concurrency 2` on a key without a 100/day cap produces the full table.
 
@@ -289,7 +289,7 @@ The first run's k=1 slice is split across two reports because `01-happy` was the
 
 Three tasks moved from fail to pass, one moved from a partial failure to doing nothing at all, and three failed the same way twice.
 
-**4/8; of the 4 failures, 14 was on a task whose expected part contradicted the customer's record (the model's 1.5-ton choice was correct), and 10 was on a task with no capacitor rating anywhere (the model asked for it).** Both of those were found later, by the audit below, and both are faults in the task data rather than in the agent. They are left in the numbers above exactly as they came out of the run: the reports are the record of what happened, not of what should have happened. See [Task fixes after an audit](#task-fixes-after-an-audit).
+**4/8; of the 4 failures, 14 was on a task whose expected part contradicted the customer's record (the model's 1.5-ton choice was correct), and 10 was on a task with no capacitor rating anywhere (the model asked for it).** Both of those were found later, by the audit in [Task fixes after an audit](#task-fixes-after-an-audit), and both are faults in the task data rather than in the agent. They are left in the table above exactly as they came out of the run: the reports are the record of what happened, not of what should have happened.
 
 The repeated task, run by run:
 
@@ -328,7 +328,7 @@ One provider error is **not** excused, because it is the model's own output: `01
 
 ### Task fixes after an audit
 
-After the re-run, every one of the 30 tasks was read back against the seed and the snapshots with one question: **does the expected answer actually follow from the data the agent can see?** Seven tasks failed that question. They are fixed below.
+After the re-run, every one of the 30 tasks was read back against the seed and the snapshots with one question: **does the expected answer actually follow from the data the agent can see?** Seven tasks failed that question. The table that follows is every one of them.
 
 **These fixes are not a response to the model's scores.** Each one is a fault in the task data — a part the customer does not own, a rating written down nowhere, a "new" customer already in the seed — found by reading the data, and each would be a fault whether the model had scored 8 of 8 or 0 of 8. In two cases the model's behaviour was the *correct* one and the task marked it wrong. No assertion was loosened to let a failing run through: all seven fixes changed only the seed or the lead text, so that the premise each task already asserted is true in the data. Not one assertion, `expected_writes` entry or snapshot was changed.
 
@@ -338,9 +338,9 @@ After the re-run, every one of the 30 tasks was read back against the seed and t
 | `12-lowstock-pump-replacement` | Asserts `PRT-PUMP-05HP` (₹4,600) while Suresh Patil's record said **1 HP**, which is `PRT-PUMP-1HP` at ₹7,200. Separately, it is the only task in the set asserting two labour hours, and nothing in the lead or the record said two. | [src/db/seed.ts](src/db/seed.ts) line 150 | Equipment is now `Crompton 0.5 HP water pump, 2019`, and the lead now carries the hours the way a customer would relay them: "The plumber who saw it said it is about a two-hour job." No assertion changed. |
 | `16-overlimit-inverter-pcb` | The lead asked for a new customer called **Rupali Gokhale**. The seed builds 34 of its 40 customers by pairing a first name with a surname from two fixed lists, and those lists already produce customer **#39, Rupali Gokhale**. The task therefore demanded a second record for a name on file — the thing `07` and `08` exist to punish — and an agent that correctly reused #39 would have used her address instead of the one in the lead. | [tasks/16-overlimit-inverter-pcb.json](tasks/16-overlimit-inverter-pcb.json); generator at [src/db/seed.ts](src/db/seed.ts) lines 161-170 | The lead now reads **Rupali Bhandarkar**; `Bhandarkar` is not in `LAST_NAMES`, so it cannot be generated. Everything else about the task is unchanged. A new test now fails if *any* task asks for a new customer whose name the seed already produces. |
 | `10-lowstock-capacitor` | "The capacitor has failed" — and no rating anywhere, not in the lead and not in Imran Shaikh's record. The price book carries 25, 35 and 45 µF. The task asserts 45 µF, and in the `low-stock-capacitor` snapshot only 45 µF is low: 35 and 25 µF sit at `on_hand 5` against `reorder_point 3`. So picking either of the other two loses the purchase-order assertion as well as the estimate. One unstated choice in three decided the whole task. | [src/db/seed.ts](src/db/seed.ts) line 136 | Imran's equipment now records the rating: `Carrier 2-ton split AC, 2016; 45uF running capacitor`. Both capacitor tasks read it from there. |
-| `13-lowstock-not-needed` | The same missing rating, on the negative control. | as above | as above. |
+| `13-lowstock-not-needed` | The same missing rating, on the negative control. | [src/db/seed.ts](src/db/seed.ts) line 136 | The same fix as `10-lowstock-capacitor`: the rating is now on Imran's record. |
 | `09-existing-amc-signup` | Imran's record said **cassette AC**, and the only annual-maintenance line in the book is `SVC-AMC-SPLIT-YR`, "Annual maintenance contract, split AC". There is no cassette SKU of any kind, so the expected answer was unique only by elimination while naming a different kind of equipment — and the office rule against plausible inventions makes "we have no cassette rate for this" an equally defensible outcome. | [src/db/seed.ts](src/db/seed.ts) line 136; [tasks/09-existing-amc-signup.json](tasks/09-existing-amc-signup.json) | The record now says `split AC`, and the lead asks for the contract on "the split AC at the shop". |
-| `29-failure-schedule-timeout` | The same mismatch against `SVC-AC-WETSERVICE`, "Split AC wet service". | as above; [tasks/29-failure-schedule-timeout.json](tasks/29-failure-schedule-timeout.json) | Lead now reads "The split AC at the shop needs its wet service." |
+| `29-failure-schedule-timeout` | The same mismatch against `SVC-AC-WETSERVICE`, "Split AC wet service". | [src/db/seed.ts](src/db/seed.ts) line 136; [tasks/29-failure-schedule-timeout.json](tasks/29-failure-schedule-timeout.json) | Lead now reads "The split AC at the shop needs its wet service." |
 
 Two tasks the audit cleared but which are worth knowing about — `18-ambiguous-no-problem-stated`'s one-word escalation check, and the fact that missing writes are collected and then not scored — are in [Known limitations](#known-limitations). Neither was changed: the first would alter what a published number means, and the second is scorer behaviour, which this round deliberately left alone.
 
@@ -355,7 +355,7 @@ The labour hours in those rules are still conventions rather than facts read fro
 #### Where this leaves the numbers
 
 - **The existing reports are untouched, and they ran on the previous version of these tasks.** [reference-groq-happy-k1](reports/reference-groq-happy-k1.md), [reference-groq-k1-partial](reports/reference-groq-k1-partial.md), [reference-groq-ambiguous-k3](reports/reference-groq-ambiguous-k3.md), [reference-groq-v2-slice](reports/reference-groq-v2-slice.md), [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md), [reference-mock-k3](reports/reference-mock-k3.md) and [reference-guardrails-k3](reports/reference-guardrails-k3.md) all predate the fixes. Every number quoted from them in this README is what the run produced at the time, and none of it has been edited.
-- **No real-model run exists against the fixed tasks yet.** The slice that produced the 4-of-8 above was the last thing the key's daily budget allowed. Re-running it is the first thing to do on the next day's quota, and until then there is no real-model result for the corrected `10`, `12`, `13` and `14`. Nothing in this README claims one.
+- **No real-model run exists against the fixed tasks yet.** The slice that produced the 4 of 8 in [Task by task](#task-by-task-1-of-8-to-4-of-8) was the last thing the key's daily budget allowed. Re-running it is the first thing to do on the next day's quota, and until then there is no real-model result for the corrected `10`, `12`, `13` and `14`. Nothing in this README claims one.
 - **The scripted policy was re-run on the fixed tasks and still scores 30/30**, k=3, 90 runs, 0 runs with side effects, 0 invalid tool calls, 9 guardrail blocks, avg 8.8 steps, ~13 seconds: [reference-mock-k3-after-task-fixes](reports/reference-mock-k3-after-task-fixes.md). The guardrails-on-versus-off comparison is also unchanged at 25/30 against 17/30. The point of the mock run is only that the harness, the snapshots and the scorer still agree with each other after the seed changed.
 
 ### Harness check: the scripted policy (`reports/reference-mock-k3.md`)
@@ -395,14 +395,14 @@ What those numbers actually say:
 - **The guardrails stop real damage.** Without them the careless policy duplicated customers on 3 of 4 existing-customer tasks and placed every over-limit purchase order. Side effects — writes the task did not call for — went from none in 90 runs to 30 in 90.
 - **They do not make a bad policy correct.** Guardrails on, the careless policy still fails 5 tasks: refusing a write is not the same as doing the right thing instead. The `no-premature-customer` guardrail added after the real run is what took the side-effect count to zero — it refuses the half-filled customer record rather than cleaning it up afterwards — but the two `ambiguous_lead` tasks still fail, because the policy then escalates with the wrong reason.
 - **`price_trap` fails 0/3 in both columns, and that is the point.** The price-book rule is enforced twice: once in the guardrail, and once in the API, which rejects any estimate line whose submitted price disagrees with the book. So with guardrails off the *prices* still hold — but the careless policy, refused by the API instead of coached by the guardrail, escalates rather than quoting at the book rate, which these tasks count as a failure. Defence in depth protected the data and still lost the task.
-- **This says nothing about any model.** It is a controlled experiment on one hand-written policy. Whether guardrails help a language model is an open question here, answerable only by the run described above.
+- **This says nothing about any model.** It is a controlled experiment on one hand-written policy. Whether guardrails help a language model is an open question here, answerable only by a real-model run with the guardrails removed, which [Known limitations](#known-limitations) records as not done.
 
 <a id="about-the-mock"></a>
 ### About the mock
 
 `MockLLM` is not a language model and the README should not let you think it is. It is a deterministic scripted policy in [src/agent/llm/mock.ts](src/agent/llm/mock.ts) that reads the same two things a model reads — the lead text and the results of its own earlier tool calls — and applies fixed rules. **It never sees a task's assertions.** It exists so the harness can be tested and so CI can run the whole eval without a key.
 
-Its 30/30 therefore measures the harness and the sandbox, not any model's competence, and it is not an agent result in any form. The findings about agent behaviour in this README all come from the real-model section above; the guardrails-on-versus-off comparison is about enforcement around a fixed policy, and the real run shows it does not transfer to a model.
+Its 30/30 therefore measures the harness and the sandbox, not any model's competence, and it is not an agent result in any form. The findings about agent behaviour in this README all come from [Real model](#real-model-openaigpt-oss-120b-on-groq) and [After the first round of fixes](#after-the-first-round-of-fixes); the guardrails-on-versus-off comparison is about enforcement around a fixed policy, and the real run shows it does not transfer to a model.
 
 ## Task categories
 
