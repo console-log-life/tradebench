@@ -159,7 +159,7 @@ Read this section in order. The real-model numbers come first because they are t
 
 *These are the numbers from the **first** real run, before the fixes. The same slice was run again afterwards: [After the first round of fixes](#after-the-first-round-of-fixes).*
 
-**11 runs, not the 90 the harness is built for.** The key available here is capped at **100 requests per day** and **8,000 tokens per minute**, and one task run costs about 9 requests and 25,000 tokens — so 30 tasks × k=3 would need roughly 1,100 requests. The run was sized to the cap instead: one task from each of the 8 categories at k=1, plus one task repeated 3× to measure consistency. Everything below is from the three committed reports and nothing is rounded up.
+**11 runs, not the 90 the harness is built for.** The key available here is capped at **100 requests per day** and **8,000 tokens per minute**, and one task run costs about 9 requests and 25,000 tokens — so 30 tasks × k=3 would need roughly 1,100 requests. The run was sized to the cap instead: one task from each of the 8 categories at k=1, plus one task repeated 3× to measure consistency. Everything below is from the three committed reports and nothing is rounded up, with the exceptions listed under [Where each number comes from](#after-the-first-round-of-fixes).
 
 | report | tasks | k | pass^k | runs passed | avg steps | invalid calls | guardrail blocks | side-effect runs | avg latency | avg tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -259,6 +259,8 @@ What did change, measurably, is the scripted-policy comparison: `no-premature-cu
 ### After the first round of fixes
 
 The five changes above went in, and then the same slice ran again against the same model: `npm run eval:rerun-slice`, which is the eight k=1 tasks and `17-ambiguous-no-address` at k=3 on `openai/gpt-oss-120b`, concurrency 1. Reports: [reference-groq-v2-slice](reports/reference-groq-v2-slice.md) and [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md). Every number below is copied from those two reports and the three from the first run. Nothing is rounded or estimated.
+
+**Where each number comes from.** Every run writes a `.md` report and a `.json` beside it. The committed `.md` carries the summary row, the per-category counts, the failure tally and a per-task row with `pass^k`, runs and average steps — so every pass count, step count, guardrail-block count, side-effect count and per-config average in this README can be checked against a file in [reports/](reports/). Four kinds of figure cannot, because they live only in the `.json`, which [.gitignore](.gitignore) keeps out of the repository: the **per-task token and latency columns** in the table below, the **per-run** steps and tokens in the repeat table, the estimate lines quoted in the failure-mode table, and the 81-request cost. Those were read off the `.json` at the time and are reported as they stood; a reader cloning this repository cannot verify them without re-running. Committing the `.json` files would close that gap at the price of a much heavier repository, and the choice here was to keep the repository light and say which numbers that costs.
 
 **This is eleven runs, not a score.** Eight tasks at one run each cannot tell a real improvement from a lucky draw, and the consistency probe in the first run is the proof of that. The per-task rows are the useful part; the headline is not.
 
