@@ -10,6 +10,29 @@ Built by Apeksha Jain.
 
 ---
 
+## Results at a glance
+
+**Real-model runs.** Two of them, both `openai/gpt-oss-120b` on Groq, both sized to a key capped at 100 requests a day. Every figure here is the headline from the committed report beside it; the per-task detail is in [Eval results](#eval-results).
+
+| run | date | scope | score | what changed |
+| --- | --- | --- | --- | --- |
+| **v2** | 2026-12-25 | 8 tasks, k=1 — [reference-groq-v2-slice](reports/reference-groq-v2-slice.md) | **4/8 tasks (50%)**, 0 runs with side effects, 0 guardrail blocks | Five agent changes went in after v1: a `resolve_date` tool, a `labour_included` flag on the price book, lead-fact extraction, a fifth guardrail, and a finish check in the loop. Three tasks moved fail → pass, one regressed, three failed the same way twice. [Details](#after-the-first-round-of-fixes). |
+| **v2** | 2026-12-25 | 1 task × 3 — [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md) | **pass^3 0/1**, 2 of 3 runs passed, 1 killed by the daily cap | The same consistency probe as v1. Both completed runs escalated correctly; the third never got a model turn, and the report says so itself. |
+| **v1** | 2026-12-24 | 7 tasks, k=1 — [reference-groq-k1-partial](reports/reference-groq-k1-partial.md), plus 1 — [reference-groq-happy-k1](reports/reference-groq-happy-k1.md) | **1/8 tasks**, 0 runs with side effects, 0 guardrail blocks | The first real run, against the agent as originally built. It produced the five [failure modes](#failure-modes-from-the-real-run) the v2 changes answer. |
+| **v1** | 2026-12-24 | 1 task × 3 — [reference-groq-ambiguous-k3](reports/reference-groq-ambiguous-k3.md) | **pass^3 0/1**, 1 of 3 runs passed, **2 of 3 left a side effect** | The probe that justifies pass^k: one unchanged lead, three runs, three different behaviours. |
+
+**Tasks were corrected after v2, and there is no v3 run.** An audit then found that seven tasks' expected answers did not follow from the seed data — a part the customer did not own, a rating written down nowhere, a "new" customer already in the seed. Those are fixed ([Task fixes after an audit](#task-fixes-after-an-audit)). **Both runs above therefore scored the agent against the uncorrected tasks, and no real-model run exists against the fixed set.** Two of v2's four failures were the task's fault, not the agent's. Re-running the slice is the next thing the request budget allows.
+
+**Harness checks — a deterministic scripted policy, not a language model, and not an agent score.** These exist to show the harness, the snapshots and the scorer still agree with each other. See [About the mock](#about-the-mock) for why a 30/30 here means nothing about a model.
+
+| harness check | report | result |
+| --- | --- | --- |
+| Scripted policy, 30 tasks, k=3, after the task fixes | [reference-mock-k3-after-task-fixes](reports/reference-mock-k3-after-task-fixes.md) | 30/30 pass^k, 0/90 runs with side effects, 0 invalid tool calls |
+| Scripted policy, 30 tasks, k=3, before the task fixes | [reference-mock-k3](reports/reference-mock-k3.md) | 30/30 pass^k, 0/90 runs with side effects |
+| Guardrails on vs off, on a *careless* scripted policy | [reference-guardrails-k3](reports/reference-guardrails-k3.md) | 25/30 and 0/90 side effects with them; 17/30 and 30/90 without. [What this is worth](#what-the-guardrails-are-worth-reportsreference-guardrails-k3md) |
+
+---
+
 ## Why it exists
 
 It is easy to build an agent that *sounds* like it handled an inbound lead. "I've created the customer, quoted the job from your price book and booked Tuesday morning" reads well whether or not a single row was written. For back-office work the only thing that matters is what is in the database afterwards: one customer record or two, the book price or an invented discount, a purchase order inside the approval limit or outside it.
