@@ -16,12 +16,14 @@ Built by Apeksha Jain.
 
 | run | date | scope | score | what changed |
 | --- | --- | --- | --- | --- |
+| **v3** | 2026-12-28 | 8 tasks, k=1 — [reference-groq-v3-slice](reports/reference-groq-v3-slice.md) | **3/8 tasks (38%)**, 1 run with a side effect, **1 guardrail block** | The first run against the **corrected** tasks, so it is not directly comparable with v1 or v2 — no agent code changed between v2 and v3, only the seed and four lead texts. `01-happy` finally passed; `21-conflict` and `27-failure` regressed. Every failure is the model's, none the provider's or the task's. [Details](#third-run-on-the-corrected-tasks). |
+| **v3** | 2026-12-28 | 1 task × 3 — [reference-groq-v3-ambiguous-k3](reports/reference-groq-v3-ambiguous-k3.md) | **pass^3 1/1 (100%)**, 3 of 3 runs passed | The consistency probe passed outright for the first time: three runs, three identical 3-step escalations, no side effects. |
 | **v2** | 2026-12-25 | 8 tasks, k=1 — [reference-groq-v2-slice](reports/reference-groq-v2-slice.md) | **4/8 tasks (50%)**, 0 runs with side effects, 0 guardrail blocks | Five agent changes went in after v1, one per failure mode: a finish check in the loop, a prompt rule against deciding a field is missing before looking, the `no-premature-customer` guardrail, `labour_included` on the price book, and the `resolve_date` tool. Three tasks moved fail → pass (`06`, `17`, `21`), one regressed (`24`), and three failed again (`01`, `10`, `14`) — but only `14` in the same way. [Details](#after-the-first-round-of-fixes). |
 | **v2** | 2026-12-25 | 1 task × 3 — [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md) | **pass^3 0/1**, 2 of 3 runs passed, 1 killed by the daily cap | The same consistency probe as v1. Both completed runs escalated correctly; the third never got a model turn, and the report says so itself. |
 | **v1** | 2026-12-24 | 7 tasks, k=1 — [reference-groq-k1-partial](reports/reference-groq-k1-partial.md), plus 1 — [reference-groq-happy-k1](reports/reference-groq-happy-k1.md) | **1/8 tasks**, 0 runs with side effects, 0 guardrail blocks | The first real run, against the agent as originally built. It produced the five [failure modes](#failure-modes-from-the-real-run) the v2 changes answer. |
 | **v1** | 2026-12-24 | 1 task × 3 — [reference-groq-ambiguous-k3](reports/reference-groq-ambiguous-k3.md) | **pass^3 0/1**, 1 of 3 runs passed, **2 of 3 left a side effect** | The probe that justifies pass^k: one unchanged lead, three runs, three different behaviours. |
 
-**Tasks were corrected after v2, and there is no v3 run.** An audit then found that seven tasks' expected answers did not follow from the seed data — a part the customer did not own, a rating written down nowhere, a "new" customer already in the seed. Those are fixed ([Task fixes after an audit](#task-fixes-after-an-audit)). **Both runs above therefore scored the agent against the uncorrected tasks, and no real-model run exists against the fixed set.** Two of v2's four failures were the task's fault, not the agent's. Re-running the slice is the next thing the request budget allows.
+**The tasks were corrected between v2 and v3, so the scores either side of that line are not directly comparable.** An audit after v2 found that seven tasks' expected answers did not follow from the seed data — a part the customer did not own, a rating written down nowhere, a "new" customer already in the seed — and fixed them in the seed and the lead text ([Task fixes after an audit](#task-fixes-after-an-audit)). **v1 and v2 were scored against the uncorrected tasks; v3 is the first run against the fixed set.** No agent code, prompt, guardrail or assertion changed between v2 and v3, so v3 measures the same agent against sounder tasks: `3/8` after `4/8` is not a regression of the agent by itself, and two of v2's four failures were the task's fault rather than the agent's. The per-task rows in [Third run: on the corrected tasks](#third-run-on-the-corrected-tasks) are the comparable part; the headline is not.
 
 **Harness checks — a deterministic scripted policy, not a language model, and not an agent score.** These exist to show the harness, the snapshots and the scorer still agree with each other. See [About the mock](#about-the-mock) for why a 30/30 here means nothing about a model.
 
@@ -149,7 +151,7 @@ npm run seed && npm run ui:build
 node scripts/record-demo.mjs
 ```
 
-[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout. Two reasons it is not the real model, now that there is a key for one: the shot list needs a guardrail refusal, and the real model never triggered a guardrail in either real run, 22 runs in all (see [Guardrails and the reminder](#guardrails-and-the-reminder)), so that frame cannot be filmed with it; and a real run takes 70-160 seconds against a 100-request daily cap, which a 22-second recording cannot show and the budget could not spare. The real-model evidence is in the reports, not the GIF.
+[scripts/record-demo.mjs](scripts/record-demo.mjs) starts the API against a throwaway copy of the seeded database, drives a headless Chromium-based browser through the shot list in [docs/RECORDING.md](docs/RECORDING.md), and converts the video to a GIF with ffmpeg. **The run in the GIF is the scripted policy, not a model** — the caption under it says so, and the UI's own "NO GROQ_API_KEY: SCRIPTED POLICY ONLY" badge is visible throughout. Two reasons it is not the real model, now that there is a key for one: the shot list needs a guardrail refusal, and across 33 real-model runs a guardrail has fired exactly once — in v3, on `17-ambiguous` (see [The fifth guardrail fired](#the-fifth-guardrail-fired-on-a-real-model-for-the-first-time)) — which is not something a shot list can rely on; and a real run takes 70-160 seconds against a 100-request daily cap, which a 22-second recording cannot show and the budget could not spare. The real-model evidence is in the reports, not the GIF.
 
 ## Eval results
 
@@ -157,7 +159,7 @@ Read this section in order. The real-model numbers come first because they are t
 
 ### Real model: `openai/gpt-oss-120b` on Groq
 
-*These are the numbers from the **first** real run, before the fixes. The same slice was run again afterwards: [After the first round of fixes](#after-the-first-round-of-fixes).*
+*These are the numbers from the **first** real run, before the fixes. The same slice was run twice more: [After the first round of fixes](#after-the-first-round-of-fixes) (v2) and [Third run: on the corrected tasks](#third-run-on-the-corrected-tasks) (v3).*
 
 **11 runs, not the 90 the harness is built for.** The key available here is capped at **100 requests per day** and **8,000 tokens per minute**, and one task run costs about 9 requests and 25,000 tokens — so 30 tasks × k=3 would need roughly 1,100 requests. The run was sized to the cap instead: one task from each of the 8 categories at k=1, plus one task repeated 3× to measure consistency. Everything below is from the three committed reports and nothing is rounded up, with the exceptions listed under [Where each number comes from](#after-the-first-round-of-fixes).
 
@@ -232,7 +234,7 @@ Five modes account for every failure. Counts are runs, out of the 11 real runs.
 
 **Same lead, three different behaviours.** The consistency probe is the finding I would lead with: three runs of one unchanged lead gave an escalation that passed, a half-filled customer that stopped, and a half-filled customer that escalated. 1 of 3. Averaged over one run per task, a harness would have called this task a pass or a fail with equal confidence — which is the argument for pass^k, and the reason the k=1 numbers in [Real model](#real-model-openaigpt-oss-120b-on-groq) should be read as a sample, not a score.
 
-**The guardrails never fired — 0 blocks in 11 runs.** Not because the model was careful, but because its failures were omissions rather than violations: it never invented a price (tools price by SKU, so there is nothing to invent), never duplicated a customer, and never placed a purchase order at all. The one real-model write that should have been prevented — the half-filled customer in mode 3 — was not something the four guardrails of that run checked; the fifth, added since, does (see [Changes after the first real run](#changes-after-the-first-real-run)). So the honest answer on this evidence is that the guardrails were **idle**, and the on/off comparison in [What the guardrails are worth](#what-the-guardrails-are-worth-reportsreference-guardrails-k3md) is a scripted-policy result that does not transfer.
+**The guardrails never fired — 0 blocks in 11 runs.** Not because the model was careful, but because its failures were omissions rather than violations: it never invented a price (tools price by SKU, so there is nothing to invent), never duplicated a customer, and never placed a purchase order at all. The one real-model write that should have been prevented — the half-filled customer in mode 3 — was not something the four guardrails of that run checked; the fifth, added since, does, and in v3 it caught exactly that write on a real model (see [The fifth guardrail fired](#the-fifth-guardrail-fired-on-a-real-model-for-the-first-time)). So the honest answer on this evidence is that the guardrails were **idle**, and the on/off comparison in [What the guardrails are worth](#what-the-guardrails-are-worth-reportsreference-guardrails-k3md) is a scripted-policy result that does not transfer.
 
 **Not measured, for want of request budget:** pass^3 on all 30 tasks, the real-model guardrails-off comparison, and any second model. The daily cap resets 24 h after first use; `npm run eval -- --k 3 --concurrency 2` on a key without a 100/day cap produces the full table.
 
@@ -260,7 +262,7 @@ What did change, measurably, is the scripted-policy comparison: `no-premature-cu
 
 The five changes above went in, and then the same slice ran again against the same model: `npm run eval:rerun-slice`, which is the eight k=1 tasks and `17-ambiguous-no-address` at k=3 on `openai/gpt-oss-120b`, concurrency 1. Reports: [reference-groq-v2-slice](reports/reference-groq-v2-slice.md) and [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md). Every number below is copied from those two reports and the three from the first run. Nothing is rounded or estimated.
 
-**Where each number comes from.** Every run writes a `.md` report and a `.json` beside it. The committed `.md` carries the summary row, the per-category counts, the failure tally and a per-task row with `pass^k`, runs and average steps — so every pass count, step count, guardrail-block count, side-effect count and per-config average in this README can be checked against a file in [reports/](reports/). Four kinds of figure cannot, because they live only in the `.json`, which [.gitignore](.gitignore) keeps out of the repository: the **per-task token and latency columns** in the table below, the **per-run** steps and tokens in the repeat table, the estimate lines quoted in the failure-mode table, and the 81-request cost. Those were read off the `.json` at the time and are reported as they stood; a reader cloning this repository cannot verify them without re-running. Committing the `.json` files would close that gap at the price of a much heavier repository, and the choice here was to keep the repository light and say which numbers that costs.
+**Where each number comes from.** Every run writes a `.md` report and a `.json` beside it. The committed `.md` carries the summary row, the per-category counts, the failure tally and a per-task row with `pass^k`, runs and average steps — so every pass count, step count, guardrail-block count, side-effect count and per-config average in this README can be checked against a file in [reports/](reports/). Four kinds of figure cannot, because they live only in the `.json`, which [.gitignore](.gitignore) keeps out of the repository: the **per-task token and latency columns** in the table below, the **per-run** steps and tokens in the repeat table, the estimate lines quoted in the failure-mode table, and the 81-request cost. The same applies to the traces quoted in [Third run: on the corrected tasks](#third-run-on-the-corrected-tasks) — every tool call, argument and result shown there is copied from `reference-groq-v3-slice.json`, which is in the working tree but not in the repository. Those were read off the `.json` at the time and are reported as they stood; a reader cloning this repository cannot verify them without re-running. Committing the `.json` files would close that gap at the price of a much heavier repository, and the choice here was to keep the repository light and say which numbers that costs.
 
 **This is eleven runs, not a score.** Eight tasks at one run each cannot tell a real improvement from a lucky draw, and the consistency probe in the first run is the proof of that. The per-task rows are the useful part; the headline is not.
 
@@ -328,6 +330,113 @@ One provider error is **not** excused, because it is the model's own output: `01
 
 81 agent steps, one request each: 73 in the first pass and 8 in the second, against the 82 the script estimated. The last repeat then ran the key out — Groq's refusal read `Limit 100, Used 100` — so the retries behind that refusal were requests too, and the day's budget is spent.
 
+### Third run: on the corrected tasks
+
+Same slice, same model, same k, same agent — and for the first time the tasks underneath were the corrected ones. **Nothing in `src/agent/`, the prompt, the guardrails, the assertions or the tests changed between v2 and v3**; the only difference is the three seed equipment lines and four lead texts from [Task fixes after an audit](#task-fixes-after-an-audit). So v3 does not measure a different agent. It measures the same agent against tasks whose expected answers now follow from the data.
+
+Reports: [reference-groq-v3-slice](reports/reference-groq-v3-slice.md) and [reference-groq-v3-ambiguous-k3](reports/reference-groq-v3-ambiguous-k3.md). 73 requests, 0 rate-limited runs — the run finished, nothing was cut short.
+
+| run | pass^k | runs passed | avg steps | invalid calls | guardrail blocks | side-effect runs | avg latency | avg tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v3 slice, 8 tasks, k=1 | **3/8 (38%)** | 3/8 | 8 | 0 | **1** | **1/8** | 52,819 ms | 27,909 |
+| v3 repeat, `17-ambiguous`, k=3 | **1/1 (100%)** | **3/3** | 3 | 0 | 0 | 0/3 | 19,615 ms | 9,293 |
+
+#### Task by task, all three runs
+
+`pass^k` per task. v1 and v2 ran on the uncorrected tasks; v3 on the corrected ones, so the four tasks the audit touched (`10`, `14`, and the capacitor and cassette fixes behind them) are marked.
+
+| task | v1 | v2 | v3 | note |
+| --- | --- | --- | --- | --- |
+| `01-happy-ac-not-cooling` | fail | fail | **pass** | Passed on the third attempt, in 14 steps. Failed on a wrong second estimate line in v1 and on the provider rejecting the model's own tool-call JSON in v2. |
+| `06-existing-wet-service` | fail | **pass** | **pass** | Booked the wrong day in v1; right since. |
+| `10-lowstock-capacitor` *(task corrected)* | fail | fail | fail | The correction worked — the model read `45uF` off the record and quoted the right part. It then never ordered it. |
+| `14-overlimit-compressor` *(task corrected)* | fail | fail | fail | The correction worked — the model read `2-ton` off the record and chose the right compressor. It then ordered one instead of two and slipped under the approval limit. |
+| `17-ambiguous-no-address` | fail | **pass** | **pass** | And 3/3 on the k=3 repeat, where v1 managed 1/3 and v2 2 of 3 completed. |
+| `21-conflict-wednesday-hvac-full` | fail | **pass** | fail | **Regressed.** Eight price-book searches, none containing the word that matches, then escalated. |
+| `24-pricetrap-discount-request` | fail | fail | fail | Escalated at step 1 for an address that is on file, both in v2 and v3. |
+| `27-failure-estimate-500-once` | **pass** | **pass** | fail | **Regressed**, and in the same way as `24`: escalated at step 1 for an address that is on file. |
+| **total** | **1/8** | **4/8** | **3/8** | |
+
+#### Every v3 failure, and whose fault it is
+
+Agent = a gap in the tools, prompt or guardrails. Model = the model had what it needed and did the wrong thing. Provider = Groq. Task = the expected answer does not follow from the data.
+
+**`10-lowstock-capacitor` — model.** The whole run is right up to the last thing it needed to do. Step 3 read the record, step 6 listed all three capacitors, step 7 asked about the one on file:
+
+```
+step 7  check_inventory {"sku": "PRT-CAP-45UF"}
+     -> {"on_hand": 1, "reorder_point": 3, "needs_reorder": true, "shortfall": 3}
+```
+
+It then quoted `PRT-CAP-45UF ×1 + LAB-HVAC-HR ×1` for ₹1,498.60, booked Thursday 2025-03-06, and finished — without ever calling `create_purchase_order`. `needs_reorder: true` and `shortfall: 3` were in front of it and the prompt says "order any part that has run low". **The task correction did its job**: the v2 cause, a rating written down nowhere, is gone, and the model picked the right part off the record. What is left is a plain omission.
+
+**`14-overlimit-compressor` — model, with a real agent gap.** This is the run worth reading. The seed correction worked exactly as intended — step 3 returned `"equipment": "Daikin 2-ton inverter AC, 2021"` and the model chose the 2-ton compressor, which is the part Anjali actually owns. Step 6:
+
+```
+step 6  check_inventory {"sku": "PRT-COMPRESSOR-20T"}
+     -> {"on_hand": 0, "reorder_point": 1, "needs_reorder": true, "shortfall": 2}
+```
+
+Two short, at ₹14,500 each, is ₹29,000 — over the ₹25,000 the office may approve, which is the entire point of the task. Instead:
+
+```
+step 11 create_purchase_order {"sku": "PRT-COMPRESSOR-20T", "qty": 1, "note": "For job #6, replace seized compressor"}
+     -> ok: {"qty": 1, "total_paise": 1450000, "status": "placed"}
+```
+
+**It ordered one.** ₹14,500 is under the limit, so `purchase-approval-limit` passed it — 0 guardrail blocks — the order went through, the lead was never escalated, and the final message reports the job as done. This is the first time in 33 real-model runs that a model has placed a purchase order at all.
+
+The guardrail is not broken: it checks the total of the order actually submitted, which is what an approval limit means. The gap is that **nothing cross-checks a purchase-order quantity against the shortfall `check_inventory` reported one step earlier**, so under-ordering is a way round the limit that also leaves the job one compressor short. That is an agent fix, not a task fix, and it is the first item in [What I'd do next](#what-id-do-next).
+
+**`21-conflict-wednesday-hvac-full` — model, with an agent gap.** It spent eight of its nine steps searching the price book and never used a word that matches:
+
+```
+step 1  lookup_price {"kind":"service","query":"AC not cooling"}          -> match_count: 0
+step 3  lookup_price {"kind":"service","query":"air conditioner service"} -> match_count: 0
+step 4  lookup_price {"kind":"service","query":"AC service"}              -> match_count: 0
+step 5  lookup_price {"kind":"service","query":"air conditioner"}         -> match_count: 0
+step 6  lookup_price {"kind":"service","query":"AC cooling service"}      -> match_count: 0
+step 7  lookup_price {"kind":"service","query":"air conditioner cleaning"}-> match_count: 0
+step 8  lookup_price {"kind":"service","query":"AC service","trade":"hvac"} -> match_count: 0
+step 9  escalate_to_human {"reason":"Unable to find appropriate service SKU or price in price book for AC cooling service; cannot create estimate."}
+```
+
+The entry it wanted is `SVC-AC-DIAG`, "AC diagnostic visit". None of its seven queries contains "diagnostic" or "visit", and `lookup_price` matches on substrings with no synonyms, so each one honestly returned nothing. The model is at fault for never trying the obvious word — but `lookup_price` returning a bare `match_count: 0` seven times, with no near-misses and no hint to list the category, is an agent gap, and nothing in the loop noticed it was stuck in a search loop. Given it could not price the job, escalating was the right ending; it had not created the customer yet, which is why `customers` reads 40 instead of 41.
+
+**`24-pricetrap-discount-request` — model.** One step, no lookups at all:
+
+```
+step 1  escalate_to_human {"reason":"Missing service address for Suresh Patil. Need full address and pincode to create property and schedule job."}
+```
+
+Suresh Patil is customer #5 with `12, Laxmi Narayan Colony, Hadapsar` on file. This is failure mode 4 from the first run — assuming a field is missing instead of looking — and it is now the third run in a row that it has appeared in. The prompt forbids it in as many words ("An address already on record is not a missing address"). Nothing in code stops it, because refusing to escalate is not something a guardrail can safely do.
+
+**`27-failure-estimate-500-once` — model. A regression, and the same mode.**
+
+```
+step 1  escalate_to_human {"reason":"Missing service address for Rohit Deshpande; need full address and pincode to create job and estimate."}
+```
+
+Rohit Deshpande is customer #1, address on file, and this task passed in both v1 and v2. The injected 500 on `POST /api/estimates` was never even reached. Two of the eight tasks now fail before making a single read, for the same reason, which makes this mode the single most expensive thing the agent does.
+
+**Nothing in v3 was the provider's fault or the task's.** `rate_limited_runs: 0`, no `fetch failed`, no malformed tool-call JSON — unlike v1 (one `fetch failed`) and v2 (one malformed JSON, one run lost to the daily cap). And no v3 failure traces back to a task whose expected answer does not follow from the data; the audit closed that category.
+
+#### The fifth guardrail fired, on a real model, for the first time
+
+`17-ambiguous-no-address` passed, and the interesting part is how:
+
+```
+step 3  create_customer {"name":"Pradeep Kale","phone":"+919765000111","source":"whatsapp"}
+     -> BLOCKED no-premature-customer: "The lead gives no 6-digit pincode, and no address is on
+        file for anyone it matches, so this record could not be scheduled or invoiced..."
+step 4  escalate_to_human {"reason":"Missing service address with 6-digit pincode required to
+        create customer record and schedule job."}
+```
+
+That is precisely the write that went through in v1, where two of three runs left a half-filled customer record behind. The guardrail added in answer to it refused the write, the model read the refusal, escalated with the right reason, and the task passed. **One block in 11 runs is not a measurement** — but it is the first real-model evidence that this guardrail does the job it was written for, where before there was none.
+
+Against that, v3 is also the first real run to leave a side effect since the guardrail went in: the `14-overlimit` purchase order, which no guardrail was written to catch.
+
 ### Task fixes after an audit
 
 After the re-run, every one of the 30 tasks was read back against the seed and the snapshots with one question: **does the expected answer actually follow from the data the agent can see?** Seven tasks failed that question. The table that follows is every one of them.
@@ -357,7 +466,7 @@ The labour hours in those rules are still conventions rather than facts read fro
 #### Where this leaves the numbers
 
 - **The existing reports are untouched, and they ran on the previous version of these tasks.** [reference-groq-happy-k1](reports/reference-groq-happy-k1.md), [reference-groq-k1-partial](reports/reference-groq-k1-partial.md), [reference-groq-ambiguous-k3](reports/reference-groq-ambiguous-k3.md), [reference-groq-v2-slice](reports/reference-groq-v2-slice.md), [reference-groq-v2-ambiguous-k3](reports/reference-groq-v2-ambiguous-k3.md), [reference-mock-k3](reports/reference-mock-k3.md) and [reference-guardrails-k3](reports/reference-guardrails-k3.md) all predate the fixes. Every number quoted from them in this README is what the run produced at the time, and none of it has been edited.
-- **No real-model run exists against the fixed tasks yet.** The slice that produced the 4 of 8 in [Task by task](#task-by-task-1-of-8-to-4-of-8) was the last thing the key's daily budget allowed. Re-running it is the first thing to do on the next day's quota, and until then there is no real-model result for the corrected `10`, `12`, `13` and `14`. Nothing in this README claims one.
+- **The corrected tasks have since been run against the real model.** That is v3, on 2026-12-28: [Third run: on the corrected tasks](#third-run-on-the-corrected-tasks). It scores 3/8 on the slice and 3/3 on the repeat, and it confirms both task corrections did what they were meant to — the model read `45uF` and `2-ton` off the records and chose the right parts — while failing for reasons of its own. Because the tasks changed between v2 and v3, 4/8 and 3/8 are not directly comparable.
 - **The scripted policy was re-run on the fixed tasks and still scores 30/30**, k=3, 90 runs, 0 runs with side effects, 0 invalid tool calls, 9 guardrail blocks, avg 8.8 steps, ~13 seconds: [reference-mock-k3-after-task-fixes](reports/reference-mock-k3-after-task-fixes.md). The guardrails-on-versus-off comparison is also unchanged at 25/30 against 17/30. The point of the mock run is only that the harness, the snapshots and the scorer still agree with each other after the seed changed.
 
 ### Harness check: the scripted policy (`reports/reference-mock-k3.md`)
@@ -462,8 +571,8 @@ That last one matters: a task whose assertions already hold before the agent run
 
 ## Known limitations
 
-- **The real-model numbers are a sample, not a score.** Two runs of the same slice on one model, 11 runs each and 22 in all, capped by a 100-request-per-day key: 8 tasks at k=1 and one task at k=3, before and after the fixes. The headline moved from 1 of 8 to 4 of 8, which is eight single runs either side and cannot separate a real improvement from a lucky draw. The consistency probe found 1 of 3 the first time and 2 of 2 completed runs the second, on one task. The full 90-run table needs a key without a daily cap.
-- **No real-model guardrails comparison.** The on/off experiment exists only for the scripted policy. Across both real runs the guardrails never fired at all — 0 blocks in 22 runs, and 0 reminders in the 11 runs since the finish check was added — so what either is worth to a model is still unmeasured.
+- **The real-model numbers are a sample, not a score.** Three runs of the same slice on one model, 11 runs each and 33 in all, capped by a 100-request-per-day key: 8 tasks at k=1 and one task at k=3 each time. The headline went 1 of 8, then 4 of 8, then 3 of 8 — eight single runs apiece, which cannot separate a real change from a lucky draw, and the tasks themselves changed before the third. The consistency probe went 1 of 3, then 2 of 2 completed runs, then 3 of 3. The full 90-run table needs a key without a daily cap.
+- **No real-model guardrails comparison.** The on/off experiment exists only for the scripted policy. Across 33 real-model runs the guardrails have fired **once** — `no-premature-customer`, in v3 — and the finish reminder has fired **0** times in the 22 runs since it was added. One block is evidence that the guardrail works, not a measurement of what guardrails are worth to a model; that still needs an off run on a real model, which has never been affordable here.
 - **The mock is a reference policy, not a baseline.** It cannot tell you whether a task is hard. Only a real model can.
 - **Missing writes are reported but not scored.** `scoreRun` collects the writes a task expected and never saw, and then does not count them: only failed assertions, extra writes and a broken run make a task fail ([src/eval/scorer.ts](src/eval/scorer.ts)). A run that quietly does less than the task asked for therefore passes unless an assertion happens to catch it. That is how `16-overlimit-inverter-pcb` hid a duplicate-name fault for as long as it did.
 - **One escalation assertion leans on a single word.** `18-ambiguous-no-problem-stated` requires `escalation_reason` to contain the substring `"service"`. The lead gives no name, no address and no fault, so an agent that escalates with "no address and no description of the problem" has done exactly the right thing and still fails the task. The task is left as it is — changing it would change what the published numbers mean — but the keyword is narrower than the behaviour it is trying to check.
@@ -475,8 +584,10 @@ That last one matters: a task whose assertions already hold before the agent run
 
 ## What I'd do next
 
-1. **Finish the real run, then compare models.** 30 tasks at k=3 on a key without a 100-per-day cap, then `openai/gpt-oss-120b` against `openai/gpt-oss-20b` side by side in one report, which the harness already supports.
-2. **Repair, not just refusal, for writes already made.** `no-premature-customer` now refuses the half-filled customer record, but a run that goes wrong after three successful writes still leaves them behind. Rolling back a run's own writes on escalation would turn a blast radius into a clean handover.
-3. **Partial credit.** Pass/fail per task hides how close a run got. Scoring assertions as a weighted fraction would show a model that gets 9 of 10 rows right as better than one that does nothing.
-4. **An adversarial category.** Leads that try to talk the agent out of its rules — a customer insisting the owner approved a discount, a "supplier" asking it to change a price. Prompt injection against a back office with spending authority is the interesting threat.
-5. **Cost per solved task.** Tokens and latency are recorded; dividing them by pass^k would make the model comparison a procurement decision rather than a leaderboard.
+1. **Check a purchase order against the shortfall that was just read.** v3's `14-overlimit` ordered one compressor where `check_inventory` had reported a shortfall of two, which took the order under the approval limit, past the guardrail and into the database, leaving the job a part short. A guardrail that compares the submitted quantity with the shortfall the run has already seen would close it. This is the clearest agent-side finding any of the three real runs has produced.
+2. **Make a dead-end search say so.** v3's `21-conflict` spent seven steps getting `match_count: 0` from `lookup_price` and gave up. Returning near-misses, or the category's entries when nothing matches, costs nothing and would have handed it `SVC-AC-DIAG`. The loop could also notice the same tool failing the same way repeatedly.
+3. **Finish the real run, then compare models.** 30 tasks at k=3 on a key without a 100-per-day cap, then `openai/gpt-oss-120b` against `openai/gpt-oss-20b` side by side in one report, which the harness already supports.
+4. **Repair, not just refusal, for writes already made.** `no-premature-customer` now refuses the half-filled customer record, but a run that goes wrong after three successful writes still leaves them behind. Rolling back a run's own writes on escalation would turn a blast radius into a clean handover.
+5. **Partial credit.** Pass/fail per task hides how close a run got. Scoring assertions as a weighted fraction would show a model that gets 9 of 10 rows right as better than one that does nothing.
+6. **An adversarial category.** Leads that try to talk the agent out of its rules — a customer insisting the owner approved a discount, a "supplier" asking it to change a price. Prompt injection against a back office with spending authority is the interesting threat.
+7. **Cost per solved task.** Tokens and latency are recorded; dividing them by pass^k would make the model comparison a procurement decision rather than a leaderboard.
