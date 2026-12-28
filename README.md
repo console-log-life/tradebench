@@ -12,7 +12,7 @@ Built by Apeksha Jain.
 
 ## Results at a glance
 
-**Real-model runs.** Two of them, both `openai/gpt-oss-120b` on Groq, both sized to a key capped at 100 requests a day. Every figure here is the headline from the committed report beside it; the per-task detail is in [Eval results](#eval-results).
+**Real-model runs.** Three of them, all `openai/gpt-oss-120b` on Groq, all sized to a key capped at 100 requests a day. Every figure here is the headline from the committed report beside it; the per-task detail is in [Eval results](#eval-results).
 
 | run | date | scope | score | what changed |
 | --- | --- | --- | --- | --- |
